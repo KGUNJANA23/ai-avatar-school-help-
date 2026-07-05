@@ -1,10 +1,9 @@
 import { useEffect } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import Layout from "@/components/Layout";
 import Landing from "@/pages/Landing";
-import Auth from "@/pages/Auth";
 import Conversation from "@/pages/Conversation";
 import Telephony from "@/pages/Telephony";
 import Analytics from "@/pages/Analytics";
@@ -18,14 +17,6 @@ function ScrollTop() {
   return null;
 }
 
-function ProtectedRoute({ children }) {
-  const user = localStorage.getItem("aether_user");
-  if (!user) {
-    return <Navigate to="/auth" replace />;
-  }
-  return children;
-}
-
 function App() {
   return (
     <div className="App min-h-screen">
@@ -34,13 +25,12 @@ function App() {
         <Layout>
           <Routes>
             <Route path="/" element={<Landing />} />
-            <Route path="/auth" element={<Auth />} />
-            <Route path="/app" element={<ProtectedRoute><Conversation /></ProtectedRoute>} />
-            <Route path="/telephony" element={<ProtectedRoute><Telephony /></ProtectedRoute>} />
-            <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
-            <Route path="/api" element={<ProtectedRoute><ApiDocs /></ProtectedRoute>} />
-            <Route path="/integrations" element={<ProtectedRoute><Integrations /></ProtectedRoute>} />
-            <Route path="/studio" element={<ProtectedRoute><PromptStudio /></ProtectedRoute>} />
+            <Route path="/app" element={<Conversation />} />
+            <Route path="/telephony" element={<Telephony />} />
+            <Route path="/analytics" element={<Analytics />} />
+            <Route path="/api" element={<ApiDocs />} />
+            <Route path="/integrations" element={<Integrations />} />
+            <Route path="/studio" element={<PromptStudio />} />
           </Routes>
         </Layout>
         <Toaster position="bottom-right" />

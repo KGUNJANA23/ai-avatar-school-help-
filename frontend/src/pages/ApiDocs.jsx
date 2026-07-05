@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Header } from "@/pages/Telephony";
-import { Copy, KeyRound, Terminal, ArrowUpRight, ShieldCheck, BookOpen, Webhook, ChevronRight, Sparkles } from "lucide-react";
+import { Copy, Terminal, ArrowUpRight, ShieldCheck, BookOpen, Webhook, ChevronRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -19,7 +19,7 @@ const CODE = {
   js: `// initialise the Aether voice agent
 import { Aether } from "@aether/sdk";
 
-const client = new Aether({ apiKey: process.env.AETHER_KEY });
+const client = new Aether();
 
 const session = await client.sessions.create({
   agent: "aria-en",        // "kai", "maya", "iris"
@@ -36,7 +36,7 @@ console.log("→ session", session.id);
   py: `# pip install aether-voice
 from aether import Aether
 
-client = Aether(api_key=os.environ["AETHER_KEY"])
+client = Aether()
 
 session = client.sessions.create(
     agent="aria-en",
@@ -46,7 +46,6 @@ session = client.sessions.create(
 print("→ session", session.id)
 `,
   curl: `curl -X POST https://api.aether.ai/v1/sessions \\
-  -H "Authorization: Bearer $AETHER_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"agent":"aria-en","language":"en-US","dial":"+14152221111"}'
 `
@@ -59,7 +58,7 @@ export default function ApiDocs() {
     <div className="mx-auto max-w-7xl px-5 sm:px-8 py-10">
       <Header overline="API & SDK" title="The Aether Codex." sub="REST + WebSocket APIs to compose voice agents into your registrar, CRM and helpdesk." actions={(
         <div className="flex items-center gap-2">
-          <Button variant="outline" className="rounded-full"><KeyRound className="h-4 w-4 mr-1.5"/> Request key</Button>
+          <Button variant="outline" className="rounded-full"><Sparkles className="h-4 w-4 mr-1.5"/> Try Demo</Button>
           <Button className="rounded-full bg-gradient-primary text-primary-foreground"><BookOpen className="h-4 w-4 mr-1.5"/> Documentation</Button>
         </div>
       )} />

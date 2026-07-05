@@ -77,8 +77,8 @@ export default function Landing() {
                 <Sparkles className="h-4 w-4" /> Try the live demo
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
-              <Link to="/auth" className="inline-flex items-center gap-2 rounded-full bg-paper text-ink border border-border px-6 py-3.5 text-sm font-medium hover:bg-muted">
-                Sign in
+              <Link to="/telephony" className="inline-flex items-center gap-2 rounded-full bg-paper text-ink border border-border px-6 py-3.5 text-sm font-medium hover:bg-muted">
+                Explore telephony
               </Link>
               <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground uppercase tracking-[0.18em] ml-2">
                 <Phone className="h-3.5 w-3.5" /> Avg latency <span className="text-ink">340ms</span>
@@ -395,7 +395,7 @@ export default function Landing() {
               <h3 className="mt-3 font-display text-4xl sm:text-5xl text-cream leading-tight">Replace your hold music with a <em className="text-accent">conversation</em>.</h3>
               <p className="mt-3 text-cream/80 max-w-xl">A 20-minute walkthrough with your own pilot DID number, voice samples, and analytics dashboard. No commitment.</p>
               <div className="mt-6 flex flex-wrap gap-3">
-                <Link to="/auth" className="inline-flex items-center gap-2 rounded-full bg-accent text-accent-foreground px-6 py-3.5 text-sm font-medium btn-skeu-press">
+                <Link to="/app" className="inline-flex items-center gap-2 rounded-full bg-accent text-accent-foreground px-6 py-3.5 text-sm font-medium btn-skeu-press">
                   <MessagesSquare className="h-4 w-4"/> Book your pilot
                 </Link>
                 <Link to="/app" className="inline-flex items-center gap-2 rounded-full border border-cream/30 text-cream px-6 py-3.5 text-sm font-medium hover:bg-cream/10">
@@ -407,7 +407,6 @@ export default function Landing() {
               <div className="rounded-2xl bg-cream/5 border border-cream/15 p-5 font-mono text-[12px] text-cream/85 leading-relaxed">
                 <div className="text-cream/60">// quickstart — dial test</div>
                 <div>curl -X POST aether.ai/api/sessions \</div>
-                <div className="pl-4">-H "Authorization: Bearer lyceum_***" \</div>
                 <div className="pl-4">-d '{"{"}"agent":"aria-en","dial":"+14152221111"{"}"}'</div>
                 <div className="text-success mt-2">→ session: sx_2026_ARI_8821 OK</div>
                 <div className="text-cream/60 mt-2">// listening on +1 (415) 222-1111</div>

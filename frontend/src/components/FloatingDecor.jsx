@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from "react";
 import { BookOpen, Pencil, Feather, Sigma, Compass, Atom } from "lucide-react";
-import { useLocation } from "react-router-dom";
 
 // Decorative floating university elements: books, pencil, math sigma, equations, compass.
 // Mouse parallax with light spring.
@@ -22,7 +21,6 @@ const equations = [
 
 export default function FloatingDecor() {
   const ref = useRef(null);
-  const loc = useLocation();
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -64,9 +62,6 @@ export default function FloatingDecor() {
       cancelAnimationFrame(raf);
     };
   }, []);
-
-  // Hide on auth page to keep it focused
-  if (loc.pathname === "/auth") return null;
 
   return (
     <div ref={ref} aria-hidden className="pointer-events-none fixed inset-0 z-0 overflow-hidden">

@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { BookOpen, Phone, BarChart3, Code2, Plug, Sparkles, GraduationCap, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import FloatingDecor from "@/components/FloatingDecor";
-import { toast } from "sonner";
 
 const NAV = [
   { to: "/", label: "Overview" },
@@ -18,9 +17,7 @@ const NAV = [
 export const Nav = () => {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [user, setUser] = useState(null);
   const loc = useLocation();
-  const navigate = useNavigate();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -29,25 +26,7 @@ export const Nav = () => {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("aether_user");
-      setUser(saved ? JSON.parse(saved) : null);
-    } catch (_) {
-      setUser(null);
-    }
-  }, [loc.pathname]);
-
-  const handleSignOut = () => {
-    localStorage.removeItem("aether_user");
-    setUser(null);
-    toast.info("Signed out successfully.");
-    navigate("/");
-  };
-
   useEffect(() => setOpen(false), [loc.pathname]);
-
-  const visibleNav = user ? NAV : NAV.filter(n => n.to === "/");
 
   return (
     <header className={cn(
@@ -66,7 +45,7 @@ export const Nav = () => {
           </div>
         </Link>
         <nav className="hidden lg:flex items-center gap-1">
-          {visibleNav.map(n => (
+          {NAV.map(n => (
             <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => cn(
               "px-3.5 py-2 rounded-full text-sm transition-colors",
               isActive ? "bg-ink text-cream" : "text-foreground/80 hover:text-ink hover:bg-muted"
@@ -74,21 +53,9 @@ export const Nav = () => {
           ))}
         </nav>
         <div className="hidden lg:flex items-center gap-2">
-          {user ? (
-            <div className="flex items-center gap-3">
-              <div className="h-8 w-8 rounded-full bg-gradient-primary text-primary-foreground grid place-items-center font-mono text-xs font-semibold shadow-soft" title={user.email}>
-                {(user.name || "Student").split(" ").map(s => s[0]).join("")}
-              </div>
-              <button onClick={handleSignOut} className="text-sm font-medium px-4 py-2 rounded-full border border-border bg-paper hover:bg-muted text-foreground transition-all">Sign out</button>
-            </div>
-          ) : (
-            <>
-              <Link to="/auth" className="text-sm font-medium px-3 py-2 rounded-full text-foreground/80 hover:text-ink">Sign in</Link>
-              <Link to="/auth" className="text-sm font-medium px-4 py-2 rounded-full bg-gradient-primary text-primary-foreground shadow-soft btn-skeu-press inline-flex items-center gap-2">
-                <Sparkles className="h-4 w-4" /> Try Demo
-              </Link>
-            </>
-          )}
+          <Link to="/app" className="text-sm font-medium px-4 py-2 rounded-full bg-gradient-primary text-primary-foreground shadow-soft btn-skeu-press inline-flex items-center gap-2">
+            <Sparkles className="h-4 w-4" /> Try Demo
+          </Link>
         </div>
         <button className="lg:hidden p-2 rounded-lg border border-border bg-paper" onClick={() => setOpen(v => !v)}>
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -97,24 +64,14 @@ export const Nav = () => {
       {open && (
         <div className="lg:hidden border-t border-border bg-paper/95 backdrop-blur-xl">
           <div className="px-5 py-4 flex flex-col gap-1">
-            {visibleNav.map(n => (
+            {NAV.map(n => (
               <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => cn(
                 "px-3 py-2.5 rounded-lg text-sm",
                 isActive ? "bg-ink text-cream" : "text-foreground/80 hover:bg-muted"
               )}>{n.label}</NavLink>
             ))}
             <div className="h-px bg-border my-2" />
-            {user ? (
-              <div className="flex items-center justify-between px-3 py-2">
-                <span className="text-sm font-medium text-ink">{user.name || "Student"}</span>
-                <button onClick={handleSignOut} className="text-xs px-3 py-1.5 rounded-full border border-border bg-paper hover:bg-muted">Sign out</button>
-              </div>
-            ) : (
-              <>
-                <Link to="/auth" className="px-3 py-2.5 rounded-lg text-sm hover:bg-muted">Sign in</Link>
-                <Link to="/auth" className="px-3 py-2.5 rounded-lg text-sm bg-gradient-primary text-primary-foreground">Try Demo</Link>
-              </>
-            )}
+            <Link to="/app" className="px-3 py-2.5 rounded-lg text-sm bg-gradient-primary text-primary-foreground">Try Demo</Link>
           </div>
         </div>
       )}
@@ -173,14 +130,12 @@ export const Footer = () => (
 );
 
 export default function Layout({ children }) {
-  const loc = useLocation();
-  const hideChrome = loc.pathname === "/auth";
   return (
     <div className="relative min-h-screen overflow-x-hidden">
       <FloatingDecor />
-      {!hideChrome && <Nav />}
+      <Nav />
       <main className="relative z-10">{children}</main>
-      {!hideChrome && <Footer />}
+      <Footer />
     </div>
   );
 }

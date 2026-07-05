@@ -7,19 +7,10 @@ from sqlalchemy import select, String, DateTime
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict, EmailStr
-from passlib.context import CryptContext
+from pydantic import BaseModel, ConfigDict
 from typing import List
 import uuid
 from datetime import datetime, timezone
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -108,23 +99,6 @@ class ChatMessageResponse(BaseModel):
     message: str
     created_at: datetime
 
-class UserSignUp(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8)
-    name: str
-
-class UserSignIn(BaseModel):
-    email: EmailStr
-    password: str
-
-class UserResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    
-    id: str
-    email: str
-    name: str
-    created_at: datetime
-
 # Create the main app without a prefix
 app = FastAPI()
 
@@ -162,39 +136,6 @@ async def save_chat_message(input: ChatMessageCreate, db: AsyncSession = Depends
 async def get_chat_history(session_id: str, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(ChatMessage).filter(ChatMessage.session_id == session_id).order_by(ChatMessage.created_at.asc()))
     return result.scalars().all()
-
-# Authentication Endpoints
-@api_router.post("/auth/signup", response_model=UserResponse)
-async def signup(input: UserSignUp, db: AsyncSession = Depends(get_db)):
-    # Check if user already exists
-    stmt = select(User).filter(User.email == input.email.lower())
-    result = await db.execute(stmt)
-    existing_user = result.scalar_one_or_none()
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    
-    # Hash password and create user
-    hashed = hash_password(input.password)
-    new_user = User(email=input.email.lower(), password_hash=hashed, name=input.name)
-    db.add(new_user)
-    await db.commit()
-    await db.refresh(new_user)
-    return new_user
-
-@api_router.post("/auth/signin", response_model=UserResponse)
-async def signin(input: UserSignIn, db: AsyncSession = Depends(get_db)):
-    # Look up user
-    stmt = select(User).filter(User.email == input.email.lower())
-    result = await db.execute(stmt)
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    
-    # Verify password
-    if not verify_password(input.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    
-    return user
 
 # Include the router in the main app
 app.include_router(api_router)

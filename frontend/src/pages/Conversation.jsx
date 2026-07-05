@@ -47,14 +47,14 @@ export default function Conversation() {
   const idxRef = useRef(0);
   const scrollRef = useRef(null);
 
-  const sessionId = "sx_2026_ARI_8821";
-  const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8001";
+  const sessionId = "20260000-0000-4000-8000-000000008821";
+  const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
 
   // Load chat history from backend on mount
   useEffect(() => {
     const loadHistory = async () => {
       try {
-        const res = await fetch(`${backendUrl}/api/chat/messages/${sessionId}`);
+        const res = await fetch(`${backendUrl}/api/v1/chat/messages/${sessionId}`);
         if (res.ok) {
           const data = await res.json();
           if (data && data.length > 0) {
@@ -82,7 +82,7 @@ export default function Conversation() {
   // Helper to save message to backend
   const saveMessage = async (who, text) => {
     try {
-      await fetch(`${backendUrl}/api/chat/messages`, {
+      await fetch(`${backendUrl}/api/v1/chat/messages`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
