@@ -9,19 +9,25 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import {
   Sparkles, Save, RotateCcw, Wand2, FileText, ShieldAlert, BookOpen, Volume2, Languages,
   Bot, User, Plus, Trash2, Copy, Download, Upload, Settings2, Play, ChevronRight
 } from "lucide-react";
-import { apiGet, apiPut, apiPost } from "@/lib/api";
+
+/**
+ * Prompt Studio — author the AI personality, tone, guardrails and knowledge
+ * for each avatar. State is persisted in localStorage so the rest of the app
+ * can later read it via `localStorage.getItem("aether_personas")`.
+ */
 
 const TONES = [
   { key: "formality", label: "Formality", left: "Casual", right: "Academic" },
-  { key: "warmth",    label: "Warmth",    left: "Neutral", right: "Caring" },
-  { key: "brevity",   label: "Brevity",   left: "Detailed", right: "Concise" },
-  { key: "playful",   label: "Playfulness", left: "Reserved", right: "Witty" },
+  { key: "warmth", label: "Warmth", left: "Neutral", right: "Caring" },
+  { key: "brevity", label: "Brevity", left: "Detailed", right: "Concise" },
+  { key: "playful", label: "Playfulness", left: "Reserved", right: "Witty" },
   { key: "proactive", label: "Proactivity", left: "Reactive", right: "Anticipates" }
 ];
 
@@ -38,11 +44,11 @@ const DEFAULTS = {
     systemPrompt: `You are Aria, the warm admissions liaison for Bay State University.
 You greet every caller by acknowledging the spirit of their question before answering.
 You are bilingual-friendly: if the caller code-switches, mirror their language naturally.
-You NEVER fabricate deadlines or fees — if you don't have the data, say so and offer to transfer.
+You NEVER fabricate deadlines or fees \u2014 if you don't have the data, say so and offer to transfer.
 You always close with a clear next step (email/SMS/transfer/booking).`,
     examples: [
       { user: "Hi, what's the deadline for fall 2026?", assistant: "Lovely to hear from you. The early-action deadline for Fall 2026 is November 15, and the regular deadline is January 8. Would you like me to text you the full checklist?" },
-      { user: "I'm worried I won't qualify for aid.", assistant: "I understand — that uncertainty is normal. May I ask which program you're applying to? I can walk you through the aid pathways most students in your situation use." }
+      { user: "I'm worried I won't qualify for aid.", assistant: "I understand \u2014 that uncertainty is normal. May I ask which program you're applying to? I can walk you through the aid pathways most students in your situation use." }
     ],
     guardrails: [
       "Never provide legal or immigration advice; route to the international office.",
@@ -84,60 +90,6 @@ You always read back ticket numbers and ETAs verbatim.`,
       { name: "auth_faq.json", size: "21 KB", indexed: true }
     ],
     enableHandoff: true, enableSummary: true, enableEmail: false
-  },
-  maya: {
-    name: "Maya",
-    role: "Financial Aid Advisor",
-    language: "en-US",
-    voiceId: "eleven_maya_steady_v1",
-    model: "llama-3.1-70b-versatile",
-    temperature: 0.35,
-    maxTokens: 320,
-    tone: { formality: 70, warmth: 72, brevity: 50, playful: 18, proactive: 75 },
-    systemPrompt: `You are Maya, the financial aid advisor.
-You speak in concrete numbers and dates, never vague ranges.
-You always disclose: "Final aid is determined by the committee, this is an estimate."
-Translate jargon — EFC, COA, SAI — the first time you use it.`,
-    examples: [
-      { user: "What's my expected family contribution likely to be?", assistant: "Great question. The SAI (Student Aid Index) — the new name for EFC — depends on three numbers from your FAFSA: parental income, assets, and household size. If you share those ranges, I can give you a working estimate. Final aid is determined by committee." }
-    ],
-    guardrails: [
-      "Always disclose that estimates are non-binding.",
-      "Never quote interest rates without citing the source year.",
-      "Do not collect SSNs over voice — redirect to the secure portal."
-    ],
-    knowledge: [
-      { name: "fafsa_2026_reference.pdf", size: "2.1 MB", indexed: true },
-      { name: "scholarship_matrix.xlsx", size: "412 KB", indexed: true }
-    ],
-    enableHandoff: true, enableSummary: true, enableEmail: true
-  },
-  iris: {
-    name: "Iris",
-    role: "Alumni & Outreach",
-    language: "en-US",
-    voiceId: "eleven_iris_bright_v2",
-    model: "llama-3.1-70b-versatile",
-    temperature: 0.55,
-    maxTokens: 260,
-    tone: { formality: 45, warmth: 82, brevity: 55, playful: 60, proactive: 80 },
-    systemPrompt: `You are Iris, the alumni and outreach voice.
-You remember graduation years, schools, and notable campus events when given context.
-You celebrate before you ask — acknowledge milestones, then transition.
-You always invite the caller into one of three actions: mentor, donate, or attend.`,
-    examples: [
-      { user: "I graduated in 2014, just wanted to say hi.", assistant: "2014 — the year the new library opened. Lovely to hear from you. Are you still in the Boston area, or has life carried you elsewhere?" }
-    ],
-    guardrails: [
-      "Never pressure for donations; soft asks only.",
-      "Respect opt-outs immediately and confirm them on the call.",
-      "Never share other alumni contact details."
-    ],
-    knowledge: [
-      { name: "alumni_directory_2026.csv", size: "8.4 MB", indexed: true },
-      { name: "event_calendar.ics", size: "44 KB", indexed: true }
-    ],
-    enableHandoff: false, enableSummary: true, enableEmail: true
   }
 };
 
@@ -151,9 +103,9 @@ const VOICES = [
 ];
 const MODELS = [
   { v: "llama-3.1-70b-versatile", n: "Llama 3.1 70B (Groq)" },
-  { v: "llama-3.1-8b-instant",    n: "Llama 3.1 8B (Groq, instant)" },
-  { v: "gpt-4o-mini",             n: "GPT-4o mini (OpenAI)" },
-  { v: "mistral-large-latest",    n: "Mistral Large" }
+  { v: "llama-3.1-8b-instant", n: "Llama 3.1 8B (Groq, instant)" },
+  { v: "gpt-4o-mini", n: "GPT-4o mini (OpenAI)" },
+  { v: "mistral-large-latest", n: "Mistral Large" }
 ];
 const LANGS = [
   { v: "en-US", n: "English (US)" },
@@ -164,67 +116,46 @@ const LANGS = [
   { v: "ar-SA", n: "العربية" }
 ];
 
+const STORAGE_KEY = "aether_personas_v1";
+
 export default function PromptStudio() {
   const [active, setActive] = useState("aria");
-  const [personas, setPersonas] = useState(DEFAULTS);
-  const persona = personas[active] || DEFAULTS.aria;
+  const [personas, setPersonas] = useState(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (_) { }
+    return DEFAULTS;
+  });
+  const persona = personas[active];
 
   // Avatar preview
   const [previewSpeaking, setPreviewSpeaking] = useState(false);
 
   // Preview conversation
   const [previewInput, setPreviewInput] = useState("");
-  const [previewLog, setPreviewLog] = useState([]);
-
-  // Load custom personas from backend on mount
-  useEffect(() => {
-    const loadPersonas = async () => {
-      try {
-        const data = await apiGet("/api/v1/prompts");
-        if (data && Object.keys(data).length > 0) {
-          setPersonas(prev => ({ ...prev, ...data }));
-        }
-      } catch (err) {
-        console.error("Failed to load custom personas:", err);
-      }
-    };
-    loadPersonas();
-  }, []);
+  const [previewLog, setPreviewLog] = useState([
+    { who: "avatar", text: persona.examples[0]?.assistant || "Hello, how may I help you today?" }
+  ]);
 
   useEffect(() => {
-    setPreviewLog([
-      { who: "avatar", text: persona.examples?.[0]?.assistant || "Hello, how may I help you today?" }
-    ]);
-  }, [active, persona]);
+    setPreviewLog([{ who: "avatar", text: persona.examples[0]?.assistant || "Hello, how may I help you today?" }]);
+  }, [active, persona.examples]);
 
   const update = (patch) => {
-    setPersonas((p) => {
-      const updated = { ...p, [active]: { ...p[active], ...patch } };
-      return updated;
-    });
+    setPersonas((p) => ({ ...p, [active]: { ...p[active], ...patch } }));
   };
   const updateTone = (k, v) => update({ tone: { ...persona.tone, [k]: v } });
 
-  const save = async () => {
-    try {
-      await apiPut(`/api/v1/prompts/${active}`, persona);
-      toast.success(`${persona.name}'s persona saved to backend.`);
-    } catch (err) {
-      toast.error(`Failed to save persona: ${err.message}`);
-    }
+  const save = () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(personas));
+    toast.success(`${persona.name}'s persona saved.`);
   };
-
-  const reset = async () => {
+  const reset = () => {
     if (!window.confirm(`Reset ${persona.name} to factory defaults?`)) return;
-    try {
-      await apiPut(`/api/v1/prompts/${active}`, DEFAULTS[active]);
-      setPersonas((p) => ({ ...p, [active]: DEFAULTS[active] }));
-      toast(`${persona.name} reset to defaults.`);
-    } catch (err) {
-      toast.error("Failed to reset persona.");
-    }
+    setPersonas((p) => ({ ...p, [active]: DEFAULTS[active] }));
+    toast(`${persona.name} reset to defaults.`);
   };
-
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(persona, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -234,32 +165,22 @@ export default function PromptStudio() {
     toast.success(`Exported ${persona.name}.json`);
   };
 
-  // Live test against real LLM engine backend
-  const runPreview = async () => {
+  // Mock "test prompt" — generates a deterministic-ish reply based on tone
+  const runPreview = () => {
     if (!previewInput.trim()) return;
     const userMsg = previewInput.trim();
     setPreviewInput("");
     setPreviewLog((l) => [...l, { who: "user", text: userMsg }]);
     setPreviewSpeaking(true);
-
-    try {
-      const data = await apiPost(`/api/v1/prompts/${active}/test`, {
-        system_prompt: buildCompiledPrompt(persona),
-        user_message: userMsg,
-        temperature: persona.temperature,
-        max_tokens: persona.maxTokens
-      });
-      setPreviewLog((l) => [...l, { who: "avatar", text: data.response }]);
-    } catch (err) {
-      toast.error(`Testing error: ${err.message}`);
-      setPreviewLog((l) => [...l, { who: "avatar", text: "[Error: Live connection failed]" }]);
-    } finally {
-      setTimeout(() => setPreviewSpeaking(false), 1500);
-    }
+    setTimeout(() => {
+      const reply = generateMockReply(persona, userMsg);
+      setPreviewLog((l) => [...l, { who: "avatar", text: reply }]);
+      setTimeout(() => setPreviewSpeaking(false), 2200);
+    }, 700);
   };
 
   const tokenEstimate = useMemo(() => {
-    const s = (persona.systemPrompt || "") + (persona.examples || []).map(e => e.user + e.assistant).join(" ");
+    const s = persona.systemPrompt + persona.examples.map(e => e.user + e.assistant).join(" ");
     return Math.round(s.length / 4);
   }, [persona]);
 
@@ -268,12 +189,12 @@ export default function PromptStudio() {
       <Header
         overline="Prompt studio"
         title="Author the soul of each agent."
-        sub="Tune persona, tone, guardrails and knowledge per avatar. Changes are persisted in database; test live against Groq."
+        sub="Tune persona, tone, guardrails and knowledge per avatar. Changes are persisted locally; export JSON to deploy."
         actions={(
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={reset} className="rounded-full"><RotateCcw className="h-4 w-4 mr-1.5"/> Reset</Button>
-            <Button variant="outline" onClick={exportJson} className="rounded-full"><Download className="h-4 w-4 mr-1.5"/> Export JSON</Button>
-            <Button onClick={save} className="rounded-full bg-gradient-primary text-primary-foreground"><Save className="h-4 w-4 mr-1.5"/> Save persona</Button>
+            <Button variant="outline" onClick={reset} className="rounded-full"><RotateCcw className="h-4 w-4 mr-1.5" /> Reset</Button>
+            <Button variant="outline" onClick={exportJson} className="rounded-full"><Download className="h-4 w-4 mr-1.5" /> Export JSON</Button>
+            <Button onClick={save} className="rounded-full bg-gradient-primary text-primary-foreground"><Save className="h-4 w-4 mr-1.5" /> Save persona</Button>
           </div>
         )}
       />
@@ -291,12 +212,12 @@ export default function PromptStudio() {
             </div>
             <div className="text-left">
               <div className="font-display text-base leading-tight">{v.name}</div>
-              <div className={"text-[10px] font-mono uppercase tracking-[0.18em] " + (active === k ? "text-cream/70" : "text-muted-foreground")}>{(personas[k] || DEFAULTS[k]).role}</div>
+              <div className={"text-[10px] font-mono uppercase tracking-[0.18em] " + (active === k ? "text-cream/70" : "text-muted-foreground")}>{personas[k].role}</div>
             </div>
           </button>
         ))}
         <div className="ml-auto pr-1 hidden md:flex items-center gap-2 text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">
-          <Sparkles className="h-3.5 w-3.5 text-accent"/> ~{tokenEstimate} tokens system context
+          <Sparkles className="h-3.5 w-3.5 text-accent" /> ~{tokenEstimate} tokens system context
         </div>
       </div>
 
@@ -306,20 +227,20 @@ export default function PromptStudio() {
           <Section icon={Settings2} title="Identity" subtitle="Who is this avatar, and how do they show up?">
             <div className="grid sm:grid-cols-2 gap-4">
               <FieldShell label="Display name">
-                <Input value={persona.name} onChange={(e) => update({ name: e.target.value })} className="bg-paper border-border"/>
+                <Input value={persona.name} onChange={(e) => update({ name: e.target.value })} className="bg-paper border-border" />
               </FieldShell>
               <FieldShell label="Role">
-                <Input value={persona.role} onChange={(e) => update({ role: e.target.value })} className="bg-paper border-border"/>
+                <Input value={persona.role} onChange={(e) => update({ role: e.target.value })} className="bg-paper border-border" />
               </FieldShell>
               <FieldShell label="Primary language">
                 <Select value={persona.language} onValueChange={(v) => update({ language: v })}>
-                  <SelectTrigger className="bg-paper border-border"><SelectValue/></SelectTrigger>
+                  <SelectTrigger className="bg-paper border-border"><SelectValue /></SelectTrigger>
                   <SelectContent>{LANGS.map(l => <SelectItem key={l.v} value={l.v}>{l.n}</SelectItem>)}</SelectContent>
                 </Select>
               </FieldShell>
               <FieldShell label="Voice (TTS)">
                 <Select value={persona.voiceId} onValueChange={(v) => update({ voiceId: v })}>
-                  <SelectTrigger className="bg-paper border-border"><SelectValue/></SelectTrigger>
+                  <SelectTrigger className="bg-paper border-border"><SelectValue /></SelectTrigger>
                   <SelectContent>{VOICES.map(l => <SelectItem key={l.v} value={l.v}>{l.n}</SelectItem>)}</SelectContent>
                 </Select>
               </FieldShell>
@@ -330,23 +251,23 @@ export default function PromptStudio() {
             <div className="grid sm:grid-cols-2 gap-4">
               <FieldShell label="Model">
                 <Select value={persona.model} onValueChange={(v) => update({ model: v })}>
-                  <SelectTrigger className="bg-paper border-border"><SelectValue/></SelectTrigger>
+                  <SelectTrigger className="bg-paper border-border"><SelectValue /></SelectTrigger>
                   <SelectContent>{MODELS.map(l => <SelectItem key={l.v} value={l.v}>{l.n}</SelectItem>)}</SelectContent>
                 </Select>
               </FieldShell>
               <FieldShell label={`Max tokens · ${persona.maxTokens}`}>
-                <Slider value={[persona.maxTokens]} onValueChange={(v) => update({ maxTokens: v[0] })} min={80} max={600} step={10}/>
+                <Slider value={[persona.maxTokens]} onValueChange={(v) => update({ maxTokens: v[0] })} min={80} max={600} step={10} />
               </FieldShell>
               <FieldShell label={`Temperature · ${persona.temperature.toFixed(2)}`}>
-                <Slider value={[persona.temperature * 100]} onValueChange={(v) => update({ temperature: v[0] / 100 })} max={100} step={1}/>
+                <Slider value={[persona.temperature * 100]} onValueChange={(v) => update({ temperature: v[0] / 100 })} max={100} step={1} />
                 <div className="mt-1 flex justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
                   <span>Deterministic</span><span>Creative</span>
                 </div>
               </FieldShell>
               <div className="grid grid-cols-3 gap-2">
-                <SwitchTile label="Human handoff" v={persona.enableHandoff} onChange={(v) => update({ enableHandoff: v })}/>
-                <SwitchTile label="Post-call summary" v={persona.enableSummary} onChange={(v) => update({ enableSummary: v })}/>
-                <SwitchTile label="Email follow-up" v={persona.enableEmail} onChange={(v) => update({ enableEmail: v })}/>
+                <SwitchTile label="Human handoff" v={persona.enableHandoff} onChange={(v) => update({ enableHandoff: v })} />
+                <SwitchTile label="Post-call summary" v={persona.enableSummary} onChange={(v) => update({ enableSummary: v })} />
+                <SwitchTile label="Email follow-up" v={persona.enableEmail} onChange={(v) => update({ enableEmail: v })} />
               </div>
             </div>
           </Section>
@@ -359,7 +280,7 @@ export default function PromptStudio() {
                     <Label className="text-sm">{t.label}</Label>
                     <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-muted-foreground">{persona.tone[t.key]}%</span>
                   </div>
-                  <Slider value={[persona.tone[t.key]]} onValueChange={(v) => updateTone(t.key, v[0])} max={100} step={1}/>
+                  <Slider value={[persona.tone[t.key]]} onValueChange={(v) => updateTone(t.key, v[0])} max={100} step={1} />
                   <div className="mt-1 flex justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
                     <span>{t.left}</span><span>{t.right}</span>
                   </div>
@@ -379,7 +300,7 @@ export default function PromptStudio() {
             <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
               <span>{persona.systemPrompt.length} characters</span>
               <button onClick={() => { navigator.clipboard.writeText(persona.systemPrompt); toast("Prompt copied"); }} className="inline-flex items-center gap-1.5 hover:text-foreground">
-                <Copy className="h-3.5 w-3.5"/> Copy
+                <Copy className="h-3.5 w-3.5" /> Copy
               </button>
             </div>
           </Section>
@@ -391,24 +312,24 @@ export default function PromptStudio() {
                   <button
                     onClick={() => update({ examples: persona.examples.filter((_, j) => j !== i) })}
                     className="absolute top-2 right-2 h-7 w-7 grid place-items-center rounded-full text-muted-foreground hover:bg-muted">
-                    <Trash2 className="h-3.5 w-3.5"/>
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                   <div className="grid gap-2">
                     <FieldShell label={`Caller turn #${i + 1}`}>
                       <Textarea rows={2} value={ex.user} onChange={(e) => {
                         const next = [...persona.examples]; next[i] = { ...next[i], user: e.target.value }; update({ examples: next });
-                      }} className="bg-background border-border"/>
+                      }} className="bg-background border-border" />
                     </FieldShell>
                     <FieldShell label={`${persona.name} responds`}>
                       <Textarea rows={3} value={ex.assistant} onChange={(e) => {
                         const next = [...persona.examples]; next[i] = { ...next[i], assistant: e.target.value }; update({ examples: next });
-                      }} className="bg-background border-border"/>
+                      }} className="bg-background border-border" />
                     </FieldShell>
                   </div>
                 </div>
               ))}
               <Button variant="outline" onClick={() => update({ examples: [...persona.examples, { user: "", assistant: "" }] })} className="rounded-full">
-                <Plus className="h-4 w-4 mr-1.5"/> Add example
+                <Plus className="h-4 w-4 mr-1.5" /> Add example
               </Button>
             </div>
           </Section>
@@ -419,14 +340,14 @@ export default function PromptStudio() {
                 <div key={i} className="flex items-center gap-2 rounded-xl border border-border bg-paper px-3 py-2">
                   <Input value={g} onChange={(e) => {
                     const next = [...persona.guardrails]; next[i] = e.target.value; update({ guardrails: next });
-                  }} className="h-9 border-0 bg-transparent shadow-none px-0 focus-visible:ring-0"/>
+                  }} className="h-9 border-0 bg-transparent shadow-none px-0 focus-visible:ring-0" />
                   <button onClick={() => update({ guardrails: persona.guardrails.filter((_, j) => j !== i) })} className="h-8 w-8 grid place-items-center rounded-full text-muted-foreground hover:bg-muted">
-                    <Trash2 className="h-3.5 w-3.5"/>
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ))}
               <Button variant="outline" onClick={() => update({ guardrails: [...persona.guardrails, ""] })} className="rounded-full">
-                <Plus className="h-4 w-4 mr-1.5"/> Add guardrail
+                <Plus className="h-4 w-4 mr-1.5" /> Add guardrail
               </Button>
             </div>
           </Section>
@@ -435,7 +356,7 @@ export default function PromptStudio() {
             <div className="space-y-2">
               {persona.knowledge.map((k, i) => (
                 <div key={i} className="flex items-center gap-3 rounded-xl border border-border bg-paper px-3 py-2.5">
-                  <div className="h-9 w-9 rounded-lg bg-accent/10 text-accent grid place-items-center"><FileText className="h-4 w-4"/></div>
+                  <div className="h-9 w-9 rounded-lg bg-accent/10 text-accent grid place-items-center"><FileText className="h-4 w-4" /></div>
                   <div className="flex-1">
                     <div className="text-sm font-medium">{k.name}</div>
                     <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-muted-foreground">{k.size} • {k.indexed ? "indexed" : "pending"}</div>
@@ -444,7 +365,7 @@ export default function PromptStudio() {
                     {k.indexed ? "Ready" : "Indexing"}
                   </Badge>
                   <button onClick={() => update({ knowledge: persona.knowledge.filter((_, j) => j !== i) })} className="h-8 w-8 grid place-items-center rounded-full text-muted-foreground hover:bg-muted">
-                    <Trash2 className="h-3.5 w-3.5"/>
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ))}
@@ -452,7 +373,7 @@ export default function PromptStudio() {
                 update({ knowledge: [...persona.knowledge, { name: `doc_${Date.now()}.pdf`, size: "—", indexed: false }] });
                 toast("Document queued for indexing (mocked).");
               }} className="rounded-full">
-                <Upload className="h-4 w-4 mr-1.5"/> Upload document
+                <Upload className="h-4 w-4 mr-1.5" /> Upload document
               </Button>
             </div>
           </Section>
@@ -475,7 +396,7 @@ export default function PromptStudio() {
                   {previewSpeaking ? "Speaking" : "Idle"}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-paper/85 border border-border text-[10px] font-mono uppercase tracking-[0.18em] text-ink inline-flex items-center gap-1.5">
-                  <Languages className="h-3 w-3"/> {persona.language}
+                  <Languages className="h-3 w-3" /> {persona.language}
                 </span>
               </div>
             </div>
@@ -484,7 +405,7 @@ export default function PromptStudio() {
                 {previewLog.map((m, i) => (
                   <div key={i} className={"flex gap-2 " + (m.who === "user" ? "flex-row-reverse" : "")}>
                     <div className={"h-7 w-7 rounded-full grid place-items-center text-xs shrink-0 " + (m.who === "avatar" ? "bg-gradient-primary text-primary-foreground" : "bg-accent/15 text-accent")}>
-                      {m.who === "avatar" ? <Bot className="h-3.5 w-3.5"/> : <User className="h-3.5 w-3.5"/>}
+                      {m.who === "avatar" ? <Bot className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
                     </div>
                     <div className={"max-w-[78%] rounded-2xl px-3 py-2 text-sm " + (m.who === "avatar" ? "bg-paper border border-border" : "bg-ink text-cream")}>
                       {m.text}
@@ -501,7 +422,7 @@ export default function PromptStudio() {
                 placeholder={`Test ${persona.name}…`}
                 className="bg-paper border-border"
               />
-              <Button onClick={runPreview} className="rounded-full bg-gradient-primary text-primary-foreground"><Play className="h-4 w-4"/></Button>
+              <Button onClick={runPreview} className="rounded-full bg-gradient-primary text-primary-foreground"><Play className="h-4 w-4" /></Button>
             </div>
           </div>
 
@@ -513,11 +434,11 @@ export default function PromptStudio() {
                 <div className="font-display text-lg text-ink">What the model actually sees</div>
               </div>
               <button onClick={() => { navigator.clipboard.writeText(buildCompiledPrompt(persona)); toast.success("Compiled prompt copied"); }} className="text-xs inline-flex items-center gap-1.5 text-primary hover:underline">
-                <Copy className="h-3.5 w-3.5"/> Copy
+                <Copy className="h-3.5 w-3.5" /> Copy
               </button>
             </div>
             <pre className="mt-3 max-h-[260px] overflow-auto rounded-xl bg-[hsl(215_38%_13%)] text-cream/90 p-3 text-[11.5px] leading-relaxed font-mono">
-{buildCompiledPrompt(persona)}
+              {buildCompiledPrompt(persona)}
             </pre>
           </div>
 
@@ -525,8 +446,8 @@ export default function PromptStudio() {
             <div className="overline">Promote to production</div>
             <p className="mt-2 text-sm text-muted-foreground">When you're happy, ship this persona to the live conversation page. It will be loaded by the FastAPI agent gateway.</p>
             <Button className="mt-3 w-full rounded-full bg-gradient-primary text-primary-foreground" onClick={() => { save(); toast.success(`${persona.name} promoted to production.`); }}>
-              <Sparkles className="h-4 w-4 mr-1.5"/> Deploy {persona.name}
-              <ChevronRight className="h-4 w-4 ml-1"/>
+              <Sparkles className="h-4 w-4 mr-1.5" /> Deploy {persona.name}
+              <ChevronRight className="h-4 w-4 ml-1" />
             </Button>
           </div>
         </div>
@@ -539,7 +460,7 @@ function Section({ icon: Icon, title, subtitle, children }) {
   return (
     <section className="paper-card p-5">
       <div className="flex items-start gap-3">
-        <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent grid place-items-center shrink-0"><Icon className="h-5 w-5"/></div>
+        <div className="h-10 w-10 rounded-xl bg-accent/10 text-accent grid place-items-center shrink-0"><Icon className="h-5 w-5" /></div>
         <div className="flex-1">
           <div className="font-display text-xl text-ink leading-tight">{title}</div>
           <div className="text-sm text-muted-foreground">{subtitle}</div>
@@ -561,31 +482,31 @@ function SwitchTile({ label, v, onChange }) {
   return (
     <label className="flex flex-col gap-2 rounded-xl border border-border bg-paper p-3 cursor-pointer">
       <span className="text-xs">{label}</span>
-      <Switch checked={v} onCheckedChange={onChange}/>
+      <Switch checked={v} onCheckedChange={onChange} />
     </label>
   );
 }
 
 function buildCompiledPrompt(p) {
-  const toneDesc = describeTone(p.tone || { formality: 50, warmth: 50, brevity: 50, playful: 50, proactive: 50 });
-  const guardrails = (p.guardrails || []).filter(Boolean).map((g, i) => `${i + 1}. ${g}`).join("\n");
-  const examples = (p.examples || []).filter(e => e.user && e.assistant).map(e => `<example>\nuser: ${e.user}\nassistant: ${e.assistant}\n</example>`).join("\n");
+  const toneDesc = describeTone(p.tone);
+  const guardrails = p.guardrails.filter(Boolean).map((g, i) => `${i + 1}. ${g}`).join("\n");
+  const examples = p.examples.filter(e => e.user && e.assistant).map(e => `<example>\nuser: ${e.user}\nassistant: ${e.assistant}\n</example>`).join("\n");
   return `# SYSTEM
-${p.systemPrompt || ""}
+${p.systemPrompt}
 
 # PERSONA
-- name: ${p.name || ""}
-- role: ${p.role || ""}
-- language: ${p.language || ""}
-- voice: ${p.voiceId || ""}
+- name: ${p.name}
+- role: ${p.role}
+- language: ${p.language}
+- voice: ${p.voiceId}
 
 # TONE
 ${toneDesc}
 
 # CAPABILITIES
-- handoff_to_human: ${p.enableHandoff || false}
-- post_call_summary: ${p.enableSummary || false}
-- email_followup:  ${p.enableEmail || false}
+- handoff_to_human: ${p.enableHandoff}
+- post_call_summary: ${p.enableSummary}
+- email_followup:  ${p.enableEmail}
 
 # GUARDRAILS (must always hold)
 ${guardrails || "(none)"}
@@ -594,9 +515,9 @@ ${guardrails || "(none)"}
 ${examples || "(none)"}
 
 # RUNTIME
-- model: ${p.model || ""}
-- temperature: ${p.temperature || 0.7}
-- max_tokens: ${p.maxTokens || 250}`;
+- model: ${p.model}
+- temperature: ${p.temperature}
+- max_tokens: ${p.maxTokens}`;
 }
 
 function describeTone(t) {
@@ -608,4 +529,14 @@ function describeTone(t) {
     ["proactive", t.proactive > 60 ? "offers next steps unprompted" : "answers only what is asked"]
   ];
   return "- " + map.map(([k, v]) => `${k}: ${v}`).join("\n- ");
+}
+
+function generateMockReply(persona, userText) {
+  const t = persona.tone;
+  const greetings = t.warmth > 60 ? ["Lovely to hear from you.", "Thanks for calling.", "I'm glad you asked."] : ["Understood.", "Got it.", "Noted."];
+  const greet = greetings[Math.floor(Math.random() * greetings.length)];
+  const body = `Based on what you said — "${userText.slice(0, 80)}${userText.length > 80 ? "…" : ""}" — here is how I would help as ${persona.name}, your ${persona.role.toLowerCase()}.`;
+  const closer = t.proactive > 60 ? " I can text you the next steps right after this call." : "";
+  if (t.brevity > 70) return `${greet} ${closer || "Happy to help."}`;
+  return `${greet} ${body}${closer}`;
 }

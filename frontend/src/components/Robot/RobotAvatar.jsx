@@ -7,6 +7,7 @@ export default function RobotAvatar({
     speaking = false,
     listening = false,
     height = 460,
+    variant = "aria",
 }) {
     return (
         <div
@@ -37,13 +38,15 @@ export default function RobotAvatar({
                 />
 
                 <Suspense fallback={null}>
-                    <Float
-                        speed={1.2}
-                        rotationIntensity={0.08}
-                        floatIntensity={0.15}
-                    >
-                        <RobotScene />
-                    </Float>
+                    {variant === "aria" && (
+                        <Float
+                            speed={1.2}
+                            rotationIntensity={0.08}
+                            floatIntensity={0.15}
+                        >
+                            <RobotScene speaking={speaking} />
+                        </Float>
+                    )}
 
                     <ContactShadows
                         position={[0, -1.2, 0]}
