@@ -13,6 +13,8 @@ class ChatRequest(SchemaBase):
     
     user_id: UUID = Field(..., description="User ID")
     message: str = Field(..., min_length=1, description="User message")
+    session_id: UUID | None = Field(None, description="Optional session ID")
+    language: str | None = Field(None, description="Optional language locale preference (e.g. en-US)")
     
     @field_validator("message")
     @classmethod

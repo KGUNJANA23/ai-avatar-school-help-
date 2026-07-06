@@ -32,6 +32,7 @@ class PromptBuilder:
         user_message: str,
         conversation_history: Optional[list[dict]] = None,
         custom_system_prompt: Optional[str] = None,
+        language: Optional[str] = None,
     ) -> str:
         """
         Build a complete prompt for AI request.
@@ -41,6 +42,7 @@ class PromptBuilder:
             user_message: Current user message
             conversation_history: Optional conversation history (list of message dicts)
             custom_system_prompt: Optional custom system prompt
+            language: Optional language preference (e.g. en-US)
             
         Returns:
             str: Complete formatted prompt
@@ -51,6 +53,22 @@ class PromptBuilder:
             # Get system prompt
             system_prompt = custom_system_prompt or get_system_prompt()
             
+            # If language is explicitly set, inject a critical directive to enforce it
+            if language:
+                locale_map = {
+                    "en-us": "English",
+                    "hi-in": "Hindi",
+                    "bn-in": "Bengali",
+                    "es-es": "Spanish",
+                    "fr-fr": "French",
+                    "zh-cn": "Chinese",
+                    "ja-jp": "Japanese",
+                    "ar-sa": "Arabic"
+                }
+                lang_name = locale_map.get(str(language).lower())
+                if lang_name:
+                    system_prompt = system_prompt + f"\n\nCRITICAL DIRECTIVE: You MUST respond strictly in the following language: {lang_name}. Do not use any other language or mixed languages like Hinglish."
+
             # Get user context (memories + recent conversations)
             user_context = await build_user_context(self.session, UUID(user_id))
             

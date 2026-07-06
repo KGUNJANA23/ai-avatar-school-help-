@@ -6,6 +6,8 @@ import FloatingDecor from "@/components/FloatingDecor";
 import { getToken, setToken, getUser, setUser, apiPost } from "@/lib/api";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 
 const NAV = [
   { to: "/", label: "Overview" },
@@ -46,6 +48,7 @@ export const Nav = ({ user, onAuthChange, showAuth, setShowAuth }) => {
     setUser(null);
     onAuthChange();
     toast.success("Signed out successfully.");
+    window.dispatchEvent(new CustomEvent("aether_auth_logout"));
   };
 
   return (
@@ -276,6 +279,9 @@ export default function Layout({ children }) {
                   <Lock className="absolute left-3 top-2.5 h-4.5 w-4.5 text-muted-foreground" />
                   <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" required className="pl-10" />
                 </div>
+                {isSignUp && (
+                  <p className="text-xs text-muted-foreground mt-1">Min 8 chars with uppercase, lowercase &amp; number</p>
+                )}
               </div>
 
               {isSignUp && (

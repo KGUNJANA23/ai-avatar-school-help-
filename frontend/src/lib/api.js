@@ -74,7 +74,14 @@ export async function apiPost(path, body) {
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || `HTTP error! status: ${res.status}`);
+      // Pydantic 422 errors come as an array in `detail`
+      let message;
+      if (Array.isArray(errData.detail)) {
+        message = errData.detail.map(e => e.msg || JSON.stringify(e)).join("; ");
+      } else {
+        message = errData.detail || `HTTP error! status: ${res.status}`;
+      }
+      throw new Error(message);
     }
     return await res.json();
   } catch (err) {

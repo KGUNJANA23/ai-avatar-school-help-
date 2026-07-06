@@ -97,6 +97,8 @@ class AIEngine:
         self,
         user_id: str,
         user_message: str,
+        session_id: Optional[UUID] = None,
+        language: Optional[str] = None,
         temperature: float = 0.7,
         max_tokens: Optional[int] = None,
     ) -> tuple[AIResponse, str]:
@@ -106,6 +108,8 @@ class AIEngine:
         Args:
             user_id: User ID
             user_message: Current user message
+            session_id: Optional session ID for fetching conversation history
+            language: Optional language locale preference (e.g. en-US)
             temperature: Sampling temperature
             max_tokens: Maximum tokens to generate
             
@@ -113,13 +117,33 @@ class AIEngine:
             Tuple of (AIResponse, prompt) with the generated response, metadata, and prompt used
         """
         from uuid import UUID
+        from app.repositories.chat_message import ChatMessageRepository
         
         logger.info(f"Generating response for user {user_id}")
+        
+        conversation_history = None
+        if session_id:
+            try:
+                # Fetch last 10 messages for session history context
+                messages, _ = await ChatMessageRepository.list_for_session(
+                    self.session, session_id, page=1, page_size=10
+                )
+                conversation_history = [
+                    {
+                        "role": "user" if m.sender.value == "user" else "assistant",
+                        "content": m.message
+                    }
+                    for m in messages
+                ]
+            except Exception as e:
+                logger.error(f"Failed to fetch conversation history for prompt: {str(e)}")
         
         # Build prompt with context
         prompt = await self.prompt_builder.build_prompt(
             user_id=user_id,
             user_message=user_message,
+            conversation_history=conversation_history,
+            language=language,
         )
         
         # Retry logic with exponential backoff
@@ -154,6 +178,8 @@ class AIEngine:
         self,
         user_id: str,
         user_message: str,
+        session_id: Optional[UUID] = None,
+        language: Optional[str] = None,
         temperature: float = 0.7,
         max_tokens: Optional[int] = None,
     ) -> AsyncGenerator[str, None]:
@@ -163,6 +189,8 @@ class AIEngine:
         Args:
             user_id: User ID
             user_message: Current user message
+            session_id: Optional session ID for fetching conversation history
+            language: Optional language locale preference (e.g. en-US)
             temperature: Sampling temperature
             max_tokens: Maximum tokens to generate
             
@@ -170,13 +198,33 @@ class AIEngine:
             str: Chunks of the response as they are generated
         """
         from uuid import UUID
+        from app.repositories.chat_message import ChatMessageRepository
         
         logger.info(f"Streaming response for user {user_id}")
+        
+        conversation_history = None
+        if session_id:
+            try:
+                # Fetch last 10 messages for session history context
+                messages, _ = await ChatMessageRepository.list_for_session(
+                    self.session, session_id, page=1, page_size=10
+                )
+                conversation_history = [
+                    {
+                        "role": "user" if m.sender.value == "user" else "assistant",
+                        "content": m.message
+                    }
+                    for m in messages
+                ]
+            except Exception as e:
+                logger.error(f"Failed to fetch conversation history for prompt: {str(e)}")
         
         # Build prompt with context
         prompt = await self.prompt_builder.build_prompt(
             user_id=user_id,
             user_message=user_message,
+            conversation_history=conversation_history,
+            language=language,
         )
         
         try:

@@ -21,6 +21,127 @@ const LANGS = [
   { v: "ar-SA", n: "العربية" }
 ];
 
+const stripMarkdown = (text) => {
+  if (!text) return "";
+  return text
+    // 1. Remove markdown links: [Link Text](URL) -> Link Text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    // 2. Remove headers: ### Header -> Header
+    .replace(/^[#\s]+/gm, "")
+    // 3. Remove bold/italic markup: **text** -> text, *text* -> text
+    .replace(/[\*_]+/g, "")
+    // 4. Remove list bullet marks: * or - at start of lines
+    .replace(/^[\s\-\*]+/gm, "")
+    // 5. Clean up redundant spaces
+    .replace(/\s+/g, " ")
+    .trim();
+};
+
+const renderMessageText = (text) => {
+  if (!text) return "";
+  
+  const lines = text.split("\n");
+  const elements = [];
+  let currentList = [];
+  let listType = null;
+  
+  const flushList = (key) => {
+    if (currentList.length > 0) {
+      if (listType === "ul") {
+        elements.push(
+          <ul key={`ul-${key}`} className="list-disc pl-5 my-2 space-y-1">
+            {currentList}
+          </ul>
+        );
+      } else if (listType === "ol") {
+        elements.push(
+          <ol key={`ol-${key}`} className="list-decimal pl-5 my-2 space-y-1">
+            {currentList}
+          </ol>
+        );
+      }
+      currentList = [];
+      listType = null;
+    }
+  };
+
+  const inlineParse = (rawText) => {
+    let html = rawText
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+      
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a class="text-indigo-600 dark:text-indigo-400 hover:underline font-semibold" href="$2" target="_blank" rel="noreferrer">$1</a>');
+    
+    return <span dangerouslySetInnerHTML={{ __html: html }} />;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    
+    if (trimmed.startsWith("### ")) {
+      flushList(i);
+      elements.push(
+        <h3 key={i} className="text-sm font-bold text-ink mt-3 mb-1.5 uppercase tracking-wide">
+          {inlineParse(trimmed.slice(4))}
+        </h3>
+      );
+    } else if (trimmed.startsWith("## ")) {
+      flushList(i);
+      elements.push(
+        <h2 key={i} className="text-base font-bold text-ink mt-4 mb-2">
+          {inlineParse(trimmed.slice(3))}
+        </h2>
+      );
+    } else if (trimmed.startsWith("# ")) {
+      flushList(i);
+      elements.push(
+        <h1 key={i} className="text-lg font-bold text-ink mt-5 mb-2.5">
+          {inlineParse(trimmed.slice(2))}
+        </h1>
+      );
+    } else if (trimmed.startsWith("* ") || trimmed.startsWith("- ")) {
+      if (listType !== "ul") {
+        flushList(i);
+        listType = "ul";
+      }
+      currentList.push(
+        <li key={`li-${i}`} className="text-sm text-ink leading-relaxed ml-4 list-disc">
+          {inlineParse(trimmed.slice(2))}
+        </li>
+      );
+    } else if (/^\d+\.\s+/.test(trimmed)) {
+      if (listType !== "ol") {
+        flushList(i);
+        listType = "ol";
+      }
+      const match = trimmed.match(/^\d+\.\s+/);
+      currentList.push(
+        <li key={`li-${i}`} className="text-sm text-ink leading-relaxed ml-4 list-decimal">
+          {inlineParse(trimmed.slice(match[0].length))}
+        </li>
+      );
+    } else {
+      flushList(i);
+      if (trimmed === "") {
+        elements.push(<div key={i} className="h-2" />);
+      } else {
+        elements.push(
+          <p key={i} className="text-sm text-ink leading-relaxed mb-2.5">
+            {inlineParse(trimmed)}
+          </p>
+        );
+      }
+    }
+  }
+  
+  flushList(lines.length);
+  return elements;
+};
+
 export default function Conversation() {
   const [variant, setVariant] = useState("aria");
   const [lang, setLang] = useState("en-US");
@@ -43,19 +164,88 @@ export default function Conversation() {
   const scrollRef = useRef(null);
   const recognitionRef = useRef(null);
 
-  const sessionId = "20260000-0000-4000-8000-000000008821";
+  const [activeSessionId, setActiveSessionId] = useState(null);
+  const [authTrigger, setAuthTrigger] = useState(0);
   const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
 
-  // Load chat history from backend on mount
+  // Listen to Auth State changes in Layout
   useEffect(() => {
-    const loadHistory = async () => {
+    const handleAuthChange = () => {
+      setAuthTrigger(prev => prev + 1);
+    };
+
+    window.addEventListener("aether_auth_success", handleAuthChange);
+    window.addEventListener("aether_auth_logout", handleAuthChange);
+
+    return () => {
+      window.removeEventListener("aether_auth_success", handleAuthChange);
+      window.removeEventListener("aether_auth_logout", handleAuthChange);
+    };
+  }, []);
+
+  // Initialize or fetch the user-specific chat session
+  useEffect(() => {
+    const initializeSession = async () => {
+      const { request, getToken } = await import("@/lib/api");
+      const token = getToken();
+      if (!token) {
+        // Anonymous/Demo mode: use default session ID with compat endpoints
+        setActiveSessionId("20260000-0000-4000-8000-000000008821");
+        return;
+      }
+
       try {
-        const res = await fetch(`${backendUrl}/api/v1/chat/messages/${sessionId}`);
+        const res = await request("/api/v1/chat/sessions");
         if (res.ok) {
           const data = await res.json();
-          if (data && data.length > 0) {
-            const formatted = data.map(m => {
-              const date = new Date(m.created_at);
+          if (data.items && data.items.length > 0) {
+            // Re-use user's most recent session
+            setActiveSessionId(data.items[0].id);
+          } else {
+            // Create a new session for the logged in user
+            const createRes = await request("/api/v1/chat/sessions", {
+              method: "POST",
+              body: JSON.stringify({ session_title: "Campus Chat" })
+            });
+            if (createRes.ok) {
+              const newSession = await createRes.json();
+              setActiveSessionId(newSession.id);
+            } else {
+              setActiveSessionId("20260000-0000-4000-8000-000000008821");
+            }
+          }
+        } else {
+          setActiveSessionId("20260000-0000-4000-8000-000000008821");
+        }
+      } catch (err) {
+        console.error("Failed to initialize authenticated session:", err);
+        setActiveSessionId("20260000-0000-4000-8000-000000008821");
+      }
+    };
+
+    initializeSession();
+  }, [backendUrl, authTrigger]);
+
+  // Load chat history from backend when activeSessionId becomes available
+  useEffect(() => {
+    if (!activeSessionId) return;
+
+    const loadHistory = async () => {
+      const { request, getToken } = await import("@/lib/api");
+      const token = getToken();
+      
+      try {
+        const url = token 
+          ? `/api/v1/chat/sessions/${activeSessionId}/messages` 
+          : `/api/v1/chat/messages/${activeSessionId}`;
+        
+        const res = await request(url);
+        if (res.ok) {
+          const data = await res.json();
+          const items = data.items || data;
+          if (items && items.length > 0) {
+            const formatted = items.map(m => {
+              const date = new Date(m.created_at || m.timestamp);
               const stamp = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
               return {
                 id: m.id,
@@ -66,14 +256,17 @@ export default function Conversation() {
             });
             setTranscript(formatted);
             idxRef.current = formatted.length;
+          } else {
+            setTranscript([]);
+            idxRef.current = 0;
           }
         }
       } catch (err) {
-        console.error("Failed to load chat history from Supabase:", err);
+        console.error("Failed to load chat history:", err);
       }
     };
     loadHistory();
-  }, [backendUrl]);
+  }, [backendUrl, activeSessionId, authTrigger]);
 
   // Synchronize Avatar speaking animation state with native browser SpeechSynthesis
   useEffect(() => {
@@ -87,17 +280,22 @@ export default function Conversation() {
 
   // Helper to save message to backend
   const saveMessage = async (who, text) => {
+    if (!activeSessionId) return;
     try {
-      await fetch(`${backendUrl}/api/v1/chat/messages`, {
+      const { request, getToken } = await import("@/lib/api");
+      const token = getToken();
+      
+      const url = token
+        ? `/api/v1/chat/sessions/${activeSessionId}/messages`
+        : `/api/v1/chat/messages`;
+        
+      const payload = token
+        ? { sender: who, message: text }
+        : { session_id: activeSessionId, sender: who, message: text };
+
+      await request(url, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          session_id: sessionId,
-          sender: who,
-          message: text
-        })
+        body: JSON.stringify(payload)
       });
     } catch (err) {
       console.error("Failed to save message to Supabase:", err);
@@ -183,7 +381,9 @@ export default function Conversation() {
         },
         body: JSON.stringify({
           user_id: currentUserId,
-          message: text
+          message: text,
+          session_id: activeSessionId,
+          language: lang
         })
       });
 
@@ -221,31 +421,49 @@ export default function Conversation() {
           const cutIndex = match.index + match[0].length;
           const sentence = textToProcess.slice(0, cutIndex).trim();
           if (sentence) {
-            const utterance = new SpeechSynthesisUtterance(sentence);
-            utterance.lang = lang;
-            utterance.volume = volume[0] / 100;
-            window.speechSynthesis.speak(utterance);
+            const cleanSentence = stripMarkdown(sentence);
+            if (cleanSentence) {
+              const utterance = new SpeechSynthesisUtterance(cleanSentence);
+              utterance.lang = lang;
+              utterance.volume = volume[0] / 100;
+              window.speechSynthesis.speak(utterance);
+            }
             spokenLength += cutIndex;
           }
         } else if (isFinal && textToProcess.trim()) {
-          const utterance = new SpeechSynthesisUtterance(textToProcess.trim());
-          utterance.lang = lang;
-          utterance.volume = volume[0] / 100;
-          window.speechSynthesis.speak(utterance);
+          const cleanSentence = stripMarkdown(textToProcess.trim());
+          if (cleanSentence) {
+            const utterance = new SpeechSynthesisUtterance(cleanSentence);
+            utterance.lang = lang;
+            utterance.volume = volume[0] / 100;
+            window.speechSynthesis.speak(utterance);
+          }
           spokenLength = fullText.length;
         }
       };
 
+      let buffer = "";
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
 
-        const chunkStr = decoder.decode(value);
-        const lines = chunkStr.split("\n\n");
+        buffer += decoder.decode(value, { stream: true });
         
-        for (const line of lines) {
+        let lineEndIdx;
+        while ((lineEndIdx = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, lineEndIdx).trim();
+          buffer = buffer.slice(lineEndIdx + 1);
+          
           if (line.startsWith("data: ")) {
-            const dataToken = line.slice(6);
+            let dataToken = line.slice(6).trim();
+            if (!dataToken) continue;
+            
+            try {
+              dataToken = JSON.parse(dataToken);
+            } catch (_) {
+              // fallback if not valid JSON
+            }
+            
             if (dataToken === "[DONE]") break;
             if (dataToken === "[ERROR]") {
               toast.error("Error generating stream response.");
@@ -335,7 +553,7 @@ export default function Conversation() {
                     <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
                       {transcript[transcript.length-1].who === "avatar" ? `${AVATAR_VARIANTS[variant].name} • speaking` : "You • listening"}
                     </div>
-                    <div className="text-sm text-ink">{transcript[transcript.length-1].text}</div>
+                    <div className="text-sm text-ink whitespace-pre-wrap">{renderMessageText(transcript[transcript.length-1].text)}</div>
                   </div>
                 </div>
               )}
@@ -447,7 +665,9 @@ export default function Conversation() {
                     </div>
                     <div className={"max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm " + (m.who === "avatar" ? "bg-paper border border-border" : "bg-ink text-cream")}>
                       <div className="text-[10px] font-mono uppercase tracking-[0.18em] mb-0.5 opacity-70">{m.who === "avatar" ? AVATAR_VARIANTS[variant].name : "You"} • {m.t}</div>
-                      <div className="whitespace-pre-line">{m.text}</div>
+                      <div>
+                        {m.who === "avatar" ? renderMessageText(m.text) : <div className="whitespace-pre-line">{m.text}</div>}
+                      </div>
                     </div>
                   </div>
                 ))}

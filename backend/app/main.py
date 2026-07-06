@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 
+# Entrypoint for FastAPI Application
 from fastapi import FastAPI
 
 from app.api.v1.api import api_router
