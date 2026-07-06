@@ -9,19 +9,13 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import {
   Sparkles, Save, RotateCcw, Wand2, FileText, ShieldAlert, BookOpen, Volume2, Languages,
   Bot, User, Plus, Trash2, Copy, Download, Upload, Settings2, Play, ChevronRight
 } from "lucide-react";
-
-/**
- * Prompt Studio — author the AI personality, tone, guardrails and knowledge
- * for each avatar. State is persisted in localStorage so the rest of the app
- * can later read it via `localStorage.getItem("aether_personas")`.
- */
+import { apiGet, apiPut, apiPost } from "@/lib/api";
 
 const TONES = [
   { key: "formality", label: "Formality", left: "Casual", right: "Academic" },
@@ -44,11 +38,11 @@ const DEFAULTS = {
     systemPrompt: `You are Aria, the warm admissions liaison for Bay State University.
 You greet every caller by acknowledging the spirit of their question before answering.
 You are bilingual-friendly: if the caller code-switches, mirror their language naturally.
-You NEVER fabricate deadlines or fees \u2014 if you don't have the data, say so and offer to transfer.
+You NEVER fabricate deadlines or fees — if you don't have the data, say so and offer to transfer.
 You always close with a clear next step (email/SMS/transfer/booking).`,
     examples: [
       { user: "Hi, what's the deadline for fall 2026?", assistant: "Lovely to hear from you. The early-action deadline for Fall 2026 is November 15, and the regular deadline is January 8. Would you like me to text you the full checklist?" },
-      { user: "I'm worried I won't qualify for aid.", assistant: "I understand \u2014 that uncertainty is normal. May I ask which program you're applying to? I can walk you through the aid pathways most students in your situation use." }
+      { user: "I'm worried I won't qualify for aid.", assistant: "I understand — that uncertainty is normal. May I ask which program you're applying to? I can walk you through the aid pathways most students in your situation use." }
     ],
     guardrails: [
       "Never provide legal or immigration advice; route to the international office.",
@@ -103,14 +97,14 @@ You always read back ticket numbers and ETAs verbatim.`,
     systemPrompt: `You are Maya, the financial aid advisor.
 You speak in concrete numbers and dates, never vague ranges.
 You always disclose: "Final aid is determined by the committee, this is an estimate."
-Translate jargon \u2014 EFC, COA, SAI \u2014 the first time you use it.`,
+Translate jargon — EFC, COA, SAI — the first time you use it.`,
     examples: [
-      { user: "What's my expected family contribution likely to be?", assistant: "Great question. The SAI (Student Aid Index) \u2014 the new name for EFC \u2014 depends on three numbers from your FAFSA: parental income, assets, and household size. If you share those ranges, I can give you a working estimate. Final aid is determined by committee." }
+      { user: "What's my expected family contribution likely to be?", assistant: "Great question. The SAI (Student Aid Index) — the new name for EFC — depends on three numbers from your FAFSA: parental income, assets, and household size. If you share those ranges, I can give you a working estimate. Final aid is determined by committee." }
     ],
     guardrails: [
       "Always disclose that estimates are non-binding.",
       "Never quote interest rates without citing the source year.",
-      "Do not collect SSNs over voice \u2014 redirect to the secure portal."
+      "Do not collect SSNs over voice — redirect to the secure portal."
     ],
     knowledge: [
       { name: "fafsa_2026_reference.pdf", size: "2.1 MB", indexed: true },
@@ -129,10 +123,10 @@ Translate jargon \u2014 EFC, COA, SAI \u2014 the first time you use it.`,
     tone: { formality: 45, warmth: 82, brevity: 55, playful: 60, proactive: 80 },
     systemPrompt: `You are Iris, the alumni and outreach voice.
 You remember graduation years, schools, and notable campus events when given context.
-You celebrate before you ask \u2014 acknowledge milestones, then transition.
+You celebrate before you ask — acknowledge milestones, then transition.
 You always invite the caller into one of three actions: mentor, donate, or attend.`,
     examples: [
-      { user: "I graduated in 2014, just wanted to say hi.", assistant: "2014 \u2014 the year the new library opened. Lovely to hear from you. Are you still in the Boston area, or has life carried you elsewhere?" }
+      { user: "I graduated in 2014, just wanted to say hi.", assistant: "2014 — the year the new library opened. Lovely to hear from you. Are you still in the Boston area, or has life carried you elsewhere?" }
     ],
     guardrails: [
       "Never pressure for donations; soft asks only.",
@@ -170,46 +164,67 @@ const LANGS = [
   { v: "ar-SA", n: "العربية" }
 ];
 
-const STORAGE_KEY = "aether_personas_v1";
-
 export default function PromptStudio() {
   const [active, setActive] = useState("aria");
-  const [personas, setPersonas] = useState(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (_) {}
-    return DEFAULTS;
-  });
-  const persona = personas[active];
+  const [personas, setPersonas] = useState(DEFAULTS);
+  const persona = personas[active] || DEFAULTS.aria;
 
   // Avatar preview
   const [previewSpeaking, setPreviewSpeaking] = useState(false);
 
   // Preview conversation
   const [previewInput, setPreviewInput] = useState("");
-  const [previewLog, setPreviewLog] = useState([
-    { who: "avatar", text: persona.examples[0]?.assistant || "Hello, how may I help you today?" }
-  ]);
+  const [previewLog, setPreviewLog] = useState([]);
+
+  // Load custom personas from backend on mount
+  useEffect(() => {
+    const loadPersonas = async () => {
+      try {
+        const data = await apiGet("/api/v1/prompts");
+        if (data && Object.keys(data).length > 0) {
+          setPersonas(prev => ({ ...prev, ...data }));
+        }
+      } catch (err) {
+        console.error("Failed to load custom personas:", err);
+      }
+    };
+    loadPersonas();
+  }, []);
 
   useEffect(() => {
-    setPreviewLog([{ who: "avatar", text: persona.examples[0]?.assistant || "Hello, how may I help you today?" }]);
-  }, [active, persona.examples]);
+    setPreviewLog([
+      { who: "avatar", text: persona.examples?.[0]?.assistant || "Hello, how may I help you today?" }
+    ]);
+  }, [active, persona]);
 
   const update = (patch) => {
-    setPersonas((p) => ({ ...p, [active]: { ...p[active], ...patch } }));
+    setPersonas((p) => {
+      const updated = { ...p, [active]: { ...p[active], ...patch } };
+      return updated;
+    });
   };
   const updateTone = (k, v) => update({ tone: { ...persona.tone, [k]: v } });
 
-  const save = () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(personas));
-    toast.success(`${persona.name}'s persona saved.`);
+  const save = async () => {
+    try {
+      await apiPut(`/api/v1/prompts/${active}`, persona);
+      toast.success(`${persona.name}'s persona saved to backend.`);
+    } catch (err) {
+      toast.error(`Failed to save persona: ${err.message}`);
+    }
   };
-  const reset = () => {
+
+  const reset = async () => {
     if (!window.confirm(`Reset ${persona.name} to factory defaults?`)) return;
-    setPersonas((p) => ({ ...p, [active]: DEFAULTS[active] }));
-    toast(`${persona.name} reset to defaults.`);
+    try {
+      await apiPut(`/api/v1/prompts/${active}`, DEFAULTS[active]);
+      setPersonas((p) => ({ ...p, [active]: DEFAULTS[active] }));
+      toast(`${persona.name} reset to defaults.`);
+    } catch (err) {
+      toast.error("Failed to reset persona.");
+    }
   };
+
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(persona, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -219,22 +234,32 @@ export default function PromptStudio() {
     toast.success(`Exported ${persona.name}.json`);
   };
 
-  // Mock "test prompt" — generates a deterministic-ish reply based on tone
-  const runPreview = () => {
+  // Live test against real LLM engine backend
+  const runPreview = async () => {
     if (!previewInput.trim()) return;
     const userMsg = previewInput.trim();
     setPreviewInput("");
     setPreviewLog((l) => [...l, { who: "user", text: userMsg }]);
     setPreviewSpeaking(true);
-    setTimeout(() => {
-      const reply = generateMockReply(persona, userMsg);
-      setPreviewLog((l) => [...l, { who: "avatar", text: reply }]);
-      setTimeout(() => setPreviewSpeaking(false), 2200);
-    }, 700);
+
+    try {
+      const data = await apiPost(`/api/v1/prompts/${active}/test`, {
+        system_prompt: buildCompiledPrompt(persona),
+        user_message: userMsg,
+        temperature: persona.temperature,
+        max_tokens: persona.maxTokens
+      });
+      setPreviewLog((l) => [...l, { who: "avatar", text: data.response }]);
+    } catch (err) {
+      toast.error(`Testing error: ${err.message}`);
+      setPreviewLog((l) => [...l, { who: "avatar", text: "[Error: Live connection failed]" }]);
+    } finally {
+      setTimeout(() => setPreviewSpeaking(false), 1500);
+    }
   };
 
   const tokenEstimate = useMemo(() => {
-    const s = persona.systemPrompt + persona.examples.map(e => e.user + e.assistant).join(" ");
+    const s = (persona.systemPrompt || "") + (persona.examples || []).map(e => e.user + e.assistant).join(" ");
     return Math.round(s.length / 4);
   }, [persona]);
 
@@ -243,7 +268,7 @@ export default function PromptStudio() {
       <Header
         overline="Prompt studio"
         title="Author the soul of each agent."
-        sub="Tune persona, tone, guardrails and knowledge per avatar. Changes are persisted locally; export JSON to deploy."
+        sub="Tune persona, tone, guardrails and knowledge per avatar. Changes are persisted in database; test live against Groq."
         actions={(
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={reset} className="rounded-full"><RotateCcw className="h-4 w-4 mr-1.5"/> Reset</Button>
@@ -266,7 +291,7 @@ export default function PromptStudio() {
             </div>
             <div className="text-left">
               <div className="font-display text-base leading-tight">{v.name}</div>
-              <div className={"text-[10px] font-mono uppercase tracking-[0.18em] " + (active === k ? "text-cream/70" : "text-muted-foreground")}>{personas[k].role}</div>
+              <div className={"text-[10px] font-mono uppercase tracking-[0.18em] " + (active === k ? "text-cream/70" : "text-muted-foreground")}>{(personas[k] || DEFAULTS[k]).role}</div>
             </div>
           </button>
         ))}
@@ -542,25 +567,25 @@ function SwitchTile({ label, v, onChange }) {
 }
 
 function buildCompiledPrompt(p) {
-  const toneDesc = describeTone(p.tone);
-  const guardrails = p.guardrails.filter(Boolean).map((g, i) => `${i + 1}. ${g}`).join("\n");
-  const examples = p.examples.filter(e => e.user && e.assistant).map(e => `<example>\nuser: ${e.user}\nassistant: ${e.assistant}\n</example>`).join("\n");
+  const toneDesc = describeTone(p.tone || { formality: 50, warmth: 50, brevity: 50, playful: 50, proactive: 50 });
+  const guardrails = (p.guardrails || []).filter(Boolean).map((g, i) => `${i + 1}. ${g}`).join("\n");
+  const examples = (p.examples || []).filter(e => e.user && e.assistant).map(e => `<example>\nuser: ${e.user}\nassistant: ${e.assistant}\n</example>`).join("\n");
   return `# SYSTEM
-${p.systemPrompt}
+${p.systemPrompt || ""}
 
 # PERSONA
-- name: ${p.name}
-- role: ${p.role}
-- language: ${p.language}
-- voice: ${p.voiceId}
+- name: ${p.name || ""}
+- role: ${p.role || ""}
+- language: ${p.language || ""}
+- voice: ${p.voiceId || ""}
 
 # TONE
 ${toneDesc}
 
 # CAPABILITIES
-- handoff_to_human: ${p.enableHandoff}
-- post_call_summary: ${p.enableSummary}
-- email_followup:  ${p.enableEmail}
+- handoff_to_human: ${p.enableHandoff || false}
+- post_call_summary: ${p.enableSummary || false}
+- email_followup:  ${p.enableEmail || false}
 
 # GUARDRAILS (must always hold)
 ${guardrails || "(none)"}
@@ -569,9 +594,9 @@ ${guardrails || "(none)"}
 ${examples || "(none)"}
 
 # RUNTIME
-- model: ${p.model}
-- temperature: ${p.temperature}
-- max_tokens: ${p.maxTokens}`;
+- model: ${p.model || ""}
+- temperature: ${p.temperature || 0.7}
+- max_tokens: ${p.maxTokens || 250}`;
 }
 
 function describeTone(t) {
@@ -583,14 +608,4 @@ function describeTone(t) {
     ["proactive", t.proactive > 60 ? "offers next steps unprompted" : "answers only what is asked"]
   ];
   return "- " + map.map(([k, v]) => `${k}: ${v}`).join("\n- ");
-}
-
-function generateMockReply(persona, userText) {
-  const t = persona.tone;
-  const greetings = t.warmth > 60 ? ["Lovely to hear from you.", "Thanks for calling.", "I'm glad you asked."] : ["Understood.", "Got it.", "Noted."];
-  const greet = greetings[Math.floor(Math.random() * greetings.length)];
-  const body = `Based on what you said — "${userText.slice(0, 80)}${userText.length > 80 ? "…" : ""}" — here is how I would help as ${persona.name}, your ${persona.role.toLowerCase()}.`;
-  const closer = t.proactive > 60 ? " I can text you the next steps right after this call." : "";
-  if (t.brevity > 70) return `${greet} ${closer || "Happy to help."}`;
-  return `${greet} ${body}${closer}`;
 }

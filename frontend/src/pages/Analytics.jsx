@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Activity, MessagesSquare, Phone, Smile, Frown, Meh, Filter, Download, ArrowUpRight } from "lucide-react";
 import { Header } from "@/pages/Telephony";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LineChart, Line, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from "recharts";
+import { apiGet } from "@/lib/api";
 
 const SERIES = Array.from({ length: 14 }).map((_, i) => ({
   day: `D${i+1}`,
@@ -37,6 +38,35 @@ const CALLS = [
 ];
 
 export default function Analytics() {
+  const [kpis, setKpis] = useState({
+    calls_count: "12,418",
+    calls_delta: "+9.1%",
+    avg_latency: "340ms",
+    avg_latency_delta: "-12ms",
+    positive_sentiment: "88.2%",
+    positive_sentiment_delta: "+4.2%",
+    deflection_rate: "71.4%",
+    deflection_rate_delta: "+2.1%"
+  });
+  const [volume, setVolume] = useState(SERIES);
+  const [calls, setCalls] = useState(CALLS);
+
+  useEffect(() => {
+    const loadAnalytics = async () => {
+      try {
+        const kpisData = await apiGet("/api/v1/analytics/kpis");
+        const volumeData = await apiGet("/api/v1/analytics/volume");
+        const callsData = await apiGet("/api/v1/analytics/calls");
+        setKpis(kpisData);
+        setVolume(volumeData);
+        setCalls(callsData);
+      } catch (err) {
+        console.error("Failed to load analytics:", err);
+      }
+    };
+    loadAnalytics();
+  }, []);
+
   return (
     <div className="mx-auto max-w-7xl px-5 sm:px-8 py-10">
       <Header overline="Lexicon & analytics" title="The pulse of every conversation." sub="Sentiment, deflection and outcomes — distilled per call, language and avatar." actions={(
@@ -47,10 +77,10 @@ export default function Analytics() {
       )} />
 
       <div className="mt-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Stat icon={Phone} label="Calls (7d)" value="12,418" delta="+9.1%" tone="primary" />
-        <Stat icon={Activity} label="Avg latency" value="340ms" delta="-12ms" tone="success" />
-        <Stat icon={Smile} label="Positive sentiment" value="88.2%" delta="+4.2" tone="success" />
-        <Stat icon={MessagesSquare} label="Deflection" value="71.4%" delta="+2.1" tone="primary" />
+        <Stat icon={Phone} label="Calls (7d)" value={kpis.calls_count} delta={kpis.calls_delta} tone="primary" />
+        <Stat icon={Activity} label="Avg latency" value={kpis.avg_latency} delta={kpis.avg_latency_delta} tone="success" />
+        <Stat icon={Smile} label="Positive sentiment" value={kpis.positive_sentiment} delta={kpis.positive_sentiment_delta} tone="success" />
+        <Stat icon={MessagesSquare} label="Deflection" value={kpis.deflection_rate} delta={kpis.deflection_rate_delta} tone="primary" />
       </div>
 
       <div className="mt-8 grid lg:grid-cols-12 gap-5">
@@ -68,7 +98,7 @@ export default function Analytics() {
           </div>
           <div className="h-[280px] mt-4">
             <ResponsiveContainer>
-              <AreaChart data={SERIES} margin={{ left: 0, right: 10, top: 10, bottom: 0 }}>
+              <AreaChart data={volume} margin={{ left: 0, right: 10, top: 10, bottom: 0 }}>
                 <defs>
                   <linearGradient id="gC" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="hsl(182 64% 36%)" stopOpacity={0.5}/><stop offset="100%" stopColor="hsl(182 64% 36%)" stopOpacity={0}/></linearGradient>
                   <linearGradient id="gR" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="hsl(26 86% 56%)" stopOpacity={0.5}/><stop offset="100%" stopColor="hsl(26 86% 56%)" stopOpacity={0}/></linearGradient>
@@ -118,7 +148,7 @@ export default function Analytics() {
           </div>
           <div className="h-[220px] mt-3">
             <ResponsiveContainer>
-              <LineChart data={SERIES}>
+              <LineChart data={volume}>
                 <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 6" vertical={false}/>
                 <XAxis dataKey="day" tick={{ fontFamily: "JetBrains Mono", fontSize: 11, fill: "hsl(var(--muted-foreground))"}} axisLine={false} tickLine={false}/>
                 <YAxis tick={{ fontFamily: "JetBrains Mono", fontSize: 11, fill: "hsl(var(--muted-foreground))"}} axisLine={false} tickLine={false}/>
@@ -173,7 +203,7 @@ export default function Analytics() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {CALLS.map(c => (
+            {calls.map(c => (
               <TableRow key={c.id}>
                 <TableCell className="font-mono text-sm">{c.id}</TableCell>
                 <TableCell>{c.caller}</TableCell>
@@ -198,24 +228,25 @@ function Stat({ icon: Icon, label, value, delta, tone }) {
     <div className="paper-card p-5">
       <div className="flex items-center justify-between">
         <div className={"h-9 w-9 rounded-xl grid place-items-center " + (map[tone] || "text-foreground bg-muted")}><Icon className="h-4 w-4"/></div>
-        <span className="text-xs font-mono text-muted-foreground">{delta}</span>
+        <span className={cn("text-xs font-mono font-semibold px-2 py-0.5 rounded-full", delta.startsWith("-") ? "text-destructive bg-destructive/10" : "text-success bg-success/10")}>{delta}</span>
       </div>
-      <div className="mt-3 font-display text-3xl text-ink">{value}</div>
-      <div className="text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">{label}</div>
+      <div className="mt-4 text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">{label}</div>
+      <div className="font-display text-3xl text-ink mt-1">{value}</div>
     </div>
   );
 }
+
 function Legend({ color, label }) {
   return (
-    <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }}/>{label}</span>
+    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: color }}/>{label}</span>
   );
 }
+
 function Mood({ icon: Icon, label, v, tone }) {
   return (
-    <div className="rounded-xl border border-border bg-paper p-3 flex items-center gap-2">
-      <Icon className={"h-4 w-4 " + tone}/>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="ml-auto font-mono text-sm">{v}</div>
+    <div className="flex items-center justify-between p-2.5 rounded-xl border border-border bg-paper/50">
+      <span className="flex items-center gap-2"><Icon className={cn("h-4 w-4", tone)}/>{label}</span>
+      <span className="font-mono font-semibold text-ink">{v}</span>
     </div>
   );
 }

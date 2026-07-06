@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
+import { getUser } from "@/lib/api";
 
 const LANGS = [
   { v: "en-US", n: "English (US)" },
@@ -18,17 +19,6 @@ const LANGS = [
   { v: "zh-CN", n: "中文" },
   { v: "ja-JP", n: "日本語" },
   { v: "ar-SA", n: "العربية" }
-];
-
-// Canned scripted exchange used to demo the avatar conversation flow
-const SCRIPT = [
-  { who: "avatar", text: "Hello, this is Aria from Bay State University. How may I help you today?" },
-  { who: "user",   text: "Hi Aria, I want to know the deadline for the 2026 BSc Computer Science application." },
-  { who: "avatar", text: "Of course. The early-action deadline is November 15, and the regular deadline is January 8, 2026. Would you like me to text you the checklist?" },
-  { who: "user",   text: "Yes please, also — do I need to send transcripts in English?" },
-  { who: "avatar", text: "Yes, transcripts must be in English or accompanied by a certified translation. I can email a list of approved translators in your region." },
-  { who: "user",   text: "Perfect, thank you so much." },
-  { who: "avatar", text: "My pleasure. I have queued the email and SMS. Is there anything else — housing, scholarships, or visa support?" }
 ];
 
 export default function Conversation() {
@@ -43,9 +33,15 @@ export default function Conversation() {
   const [speaking, setSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
   const [callSecs, setCallSecs] = useState(0);
-  const [latency] = useState(340);
+  const [latency] = useState(210);
+  
+  // Custom Live AI states
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+
   const idxRef = useRef(0);
   const scrollRef = useRef(null);
+  const recognitionRef = useRef(null);
 
   const sessionId = "20260000-0000-4000-8000-000000008821";
   const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
@@ -79,6 +75,16 @@ export default function Conversation() {
     loadHistory();
   }, [backendUrl]);
 
+  // Synchronize Avatar speaking animation state with native browser SpeechSynthesis
+  useEffect(() => {
+    const checkSpeaking = setInterval(() => {
+      if (window.speechSynthesis) {
+        setSpeaking(window.speechSynthesis.speaking && !muted);
+      }
+    }, 100);
+    return () => clearInterval(checkSpeaking);
+  }, [muted]);
+
   // Helper to save message to backend
   const saveMessage = async (who, text) => {
     try {
@@ -98,29 +104,188 @@ export default function Conversation() {
     }
   };
 
-  // Drive the canned conversation
+  // Speech Recognition setup (STT)
   useEffect(() => {
-    if (!onCall) return;
-    let t1, t2;
-    const tick = () => {
-      const item = SCRIPT[idxRef.current % SCRIPT.length];
-      idxRef.current += 1;
-      const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      setTranscript((p) => [...p.slice(-20), { ...item, t: stamp, id: idxRef.current }]);
-      saveMessage(item.who, item.text);
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const rec = new SpeechRecognition();
+      rec.continuous = !pushTalk;
+      rec.interimResults = false;
+      rec.lang = lang;
 
-      if (item.who === "avatar") {
-        setSpeaking(true); setListening(false);
-        const dur = Math.min(7000, 1800 + item.text.length * 38);
-        t2 = setTimeout(() => { setSpeaking(false); t1 = setTimeout(tick, 700); }, dur);
-      } else {
-        setSpeaking(false); setListening(true);
-        t2 = setTimeout(() => { setListening(false); t1 = setTimeout(tick, 500); }, 2400);
+      rec.onresult = (event) => {
+        const resultIndex = event.resultIndex;
+        const transcriptText = event.results[resultIndex][0].transcript;
+        if (transcriptText.trim()) {
+          handleSendMessageInternal(transcriptText.trim());
+        }
+      };
+
+      rec.onerror = (e) => {
+        console.error("STT voice recognition error:", e);
+      };
+
+      rec.onend = () => {
+        if (listening && !pushTalk) {
+          try { rec.start(); } catch (_) {}
+        }
+      };
+
+      recognitionRef.current = rec;
+    }
+  }, [lang, pushTalk, listening]);
+
+  // Toggle speech recognition listener
+  useEffect(() => {
+    if (!recognitionRef.current) return;
+    if (listening) {
+      try { 
+        window.speechSynthesis.cancel(); // Stop active playback on new input
+        recognitionRef.current.start(); 
+      } catch (_) {}
+    } else {
+      try { recognitionRef.current.stop(); } catch (_) {}
+    }
+  }, [listening]);
+
+  const handleSendMessageInternal = async (text) => {
+    if (loading) return;
+    setLoading(true);
+    setSpeaking(false);
+    setListening(false);
+    window.speechSynthesis.cancel();
+
+    // 1. Append the user's message to the transcript
+    const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const userMsgId = `user-${Date.now()}`;
+    setTranscript((p) => [
+      ...p,
+      {
+        id: userMsgId,
+        who: "user",
+        text: text,
+        t: stamp
       }
-    };
-    t1 = setTimeout(tick, 700);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [onCall]);
+    ]);
+
+    // 2. Save user message to backend
+    await saveMessage("user", text);
+
+    try {
+      const currentUser = getUser();
+      const currentUserId = currentUser ? currentUser.id : "20260000-0000-4000-8000-000000000000";
+
+      // 3. Request streaming response from FastAPI POST /api/v1/chat/stream
+      const response = await fetch(`${backendUrl}/api/v1/chat/stream`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          user_id: currentUserId,
+          message: text
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Streaming failed with status: ${response.status}`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      
+      const aiMsgId = `ai-${Date.now()}`;
+      let accumulatedResponseText = "";
+      let spokenLength = 0;
+
+      // Add placeholder for AI response
+      setTranscript((p) => [
+        ...p,
+        {
+          id: aiMsgId,
+          who: "avatar",
+          text: "",
+          t: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        }
+      ]);
+
+      // Incremental clause/sentence voice synthesis queue
+      const queueSpeechChunk = (fullText, isFinal = false) => {
+        if (muted || !window.speechSynthesis) return;
+
+        const textToProcess = fullText.slice(spokenLength);
+        const sentenceEndRegex = /[.?!:\n]+/;
+        const match = textToProcess.match(sentenceEndRegex);
+
+        if (match) {
+          const cutIndex = match.index + match[0].length;
+          const sentence = textToProcess.slice(0, cutIndex).trim();
+          if (sentence) {
+            const utterance = new SpeechSynthesisUtterance(sentence);
+            utterance.lang = lang;
+            utterance.volume = volume[0] / 100;
+            window.speechSynthesis.speak(utterance);
+            spokenLength += cutIndex;
+          }
+        } else if (isFinal && textToProcess.trim()) {
+          const utterance = new SpeechSynthesisUtterance(textToProcess.trim());
+          utterance.lang = lang;
+          utterance.volume = volume[0] / 100;
+          window.speechSynthesis.speak(utterance);
+          spokenLength = fullText.length;
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        const chunkStr = decoder.decode(value);
+        const lines = chunkStr.split("\n\n");
+        
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            const dataToken = line.slice(6);
+            if (dataToken === "[DONE]") break;
+            if (dataToken === "[ERROR]") {
+              toast.error("Error generating stream response.");
+              break;
+            }
+            
+            accumulatedResponseText += dataToken;
+            
+            // Update transcript text dynamically
+            setTranscript((prev) =>
+              prev.map((msg) =>
+                msg.id === aiMsgId ? { ...msg, text: accumulatedResponseText } : msg
+              )
+            );
+
+            // Synthesize voice incrementally on clause boundaries
+            queueSpeechChunk(accumulatedResponseText, false);
+          }
+        }
+      }
+
+      // Finish remaining unsynthesized text
+      queueSpeechChunk(accumulatedResponseText, true);
+
+    } catch (err) {
+      console.error("Streaming chat connection error:", err);
+      toast.error("Network error. Retrying response...");
+      // Auto-retry once on network error
+      setTimeout(() => handleSendMessageInternal(text), 1500);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendMessage = () => {
+    if (!input.trim()) return;
+    const msg = input.trim();
+    setInput("");
+    handleSendMessageInternal(msg);
+  };
 
   useEffect(() => {
     if (!onCall) return;
@@ -145,7 +310,7 @@ export default function Conversation() {
           </div>
           <div>
             <div className="text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">Active session</div>
-            <div className="font-display text-xl text-ink leading-tight">sx_2026_ARI_8821 • {mmss}</div>
+            <div className="font-display text-xl text-ink leading-tight">sx_2026_BSU_8821 • {mmss}</div>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -162,10 +327,11 @@ export default function Conversation() {
           <div className="relative glass rounded-[1.75rem] p-3">
             <div className="rounded-[1.4rem] overflow-hidden bg-[hsl(36_55%_96%)] relative">
               <Avatar3D variant={variant} speaking={speaking} listening={listening} height={520} />
+              
               {/* speech bubble */}
               {captions && transcript.length > 0 && (
                 <div className="absolute bottom-24 left-1/2 -translate-x-1/2 max-w-[80%]">
-                  <div className="paper-card px-4 py-2.5 shadow-elegant">
+                  <div className="paper-card px-4 py-2.5 shadow-elegant max-h-32 overflow-y-auto">
                     <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
                       {transcript[transcript.length-1].who === "avatar" ? `${AVATAR_VARIANTS[variant].name} • speaking` : "You • listening"}
                     </div>
@@ -173,26 +339,43 @@ export default function Conversation() {
                   </div>
                 </div>
               )}
+              
               {/* mic + controls */}
               <div className="absolute bottom-4 left-0 right-0 flex items-center justify-center gap-3">
                 <ControlBtn onClick={() => setMuted(m => !m)} active={!muted} label={muted ? "Unmute" : "Mute"}>
                   {muted ? <MicOff className="h-5 w-5"/> : <Mic className="h-5 w-5"/>}
                 </ControlBtn>
-                <button
-                  onMouseDown={() => pushTalk && setListening(true)}
-                  onMouseUp={() => pushTalk && setListening(false)}
-                  onClick={() => {
-                    if (pushTalk) return;
-                    setListening(l => !l);
-                    toast(`Mic ${!listening ? "open" : "closed"}`);
-                  }}
-                  className={"h-16 w-16 rounded-full grid place-items-center text-primary-foreground shadow-elegant btn-skeu-press " + (listening ? "bg-accent pulse-ring" : speaking ? "bg-primary-glow" : "bg-gradient-primary")}>
-                  <Mic className="h-7 w-7"/>
-                </button>
+                
+                <div className="relative">
+                  {listening && (
+                    <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex items-center justify-center gap-1 bg-paper/90 border border-border px-3 py-1.5 rounded-full shadow-soft whitespace-nowrap z-10 animate-fade-in">
+                      <div className="w-1 h-3 bg-accent rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
+                      <div className="w-1 h-5 bg-accent rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
+                      <div className="w-1 h-2 bg-accent rounded-full animate-bounce" style={{ animationDelay: '0.3s' }} />
+                      <div className="w-1 h-4 bg-accent rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
+                      <div className="w-1 h-3 bg-accent rounded-full animate-bounce" style={{ animationDelay: '0.5s' }} />
+                      <span className="text-[10px] font-mono text-muted-foreground ml-1">LISTENING</span>
+                    </div>
+                  )}
+                  
+                  <button
+                    onMouseDown={() => pushTalk && setListening(true)}
+                    onMouseUp={() => pushTalk && setListening(false)}
+                    onClick={() => {
+                      if (pushTalk) return;
+                      setListening(l => !l);
+                      toast(`Mic ${!listening ? "open" : "closed"}`);
+                    }}
+                    className={"h-16 w-16 rounded-full grid place-items-center text-primary-foreground shadow-elegant btn-skeu-press transition-all " + (listening ? "bg-accent pulse-ring scale-105" : speaking ? "bg-primary-glow" : "bg-gradient-primary")}>
+                    <Mic className="h-7 w-7"/>
+                  </button>
+                </div>
+                
                 <ControlBtn onClick={() => setOnCall(c => !c)} active={false} label={onCall ? "End" : "Start"} variant={onCall ? "danger" : "primary"}>
                   {onCall ? <PhoneOff className="h-5 w-5"/> : <Phone className="h-5 w-5"/>}
                 </ControlBtn>
               </div>
+              
               {/* HUD top */}
               <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -264,12 +447,37 @@ export default function Conversation() {
                     </div>
                     <div className={"max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm " + (m.who === "avatar" ? "bg-paper border border-border" : "bg-ink text-cream")}>
                       <div className="text-[10px] font-mono uppercase tracking-[0.18em] mb-0.5 opacity-70">{m.who === "avatar" ? AVATAR_VARIANTS[variant].name : "You"} • {m.t}</div>
-                      <div>{m.text}</div>
+                      <div className="whitespace-pre-line">{m.text}</div>
                     </div>
                   </div>
                 ))}
               </div>
             </ScrollArea>
+            
+            {/* Direct Message Input */}
+            <div className="p-4 border-t border-border bg-paper/50 flex gap-2">
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendMessage();
+                  }
+                }}
+                disabled={loading}
+                placeholder={loading ? "Thinking..." : "Type your message..."}
+                className="flex-1 bg-background border border-border rounded-xl px-3.5 py-2 text-sm text-ink placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+              />
+              <Button
+                onClick={handleSendMessage}
+                disabled={loading || !input.trim()}
+                className="rounded-xl px-4 py-2 bg-gradient-primary text-primary-foreground font-medium text-sm disabled:opacity-50"
+              >
+                {loading ? "Thinking..." : "Send"}
+              </Button>
+            </div>
           </div>
 
           {/* Controls */}
@@ -303,7 +511,7 @@ export default function Conversation() {
             </div>
             <div className="mt-4 rounded-xl border border-border bg-paper p-3 text-xs text-muted-foreground flex items-start gap-2">
               <Sparkles className="h-4 w-4 text-accent shrink-0 mt-0.5"/>
-              <div>Mic input is mocked for the demo. In production, audio streams via WebRTC → Whisper STT → Llama via Groq → ElevenLabs TTS → lip-sync.</div>
+              <div>Mic input connected via browser SpeechRecognition and token streaming responses are synthesized incrementally.</div>
             </div>
           </div>
 
@@ -312,7 +520,7 @@ export default function Conversation() {
             <div className="overline">Quick intents</div>
             <div className="mt-3 flex flex-wrap gap-2">
               {["Admission deadline","Scholarships","Visa support","Hostel allocation","Course catalog","Speak to a human"].map(i => (
-                <button key={i} onClick={() => toast(`Routing intent: ${i}`)} className="text-xs px-3 py-1.5 rounded-full bg-paper border border-border hover:bg-muted inline-flex items-center gap-1.5">
+                <button key={i} onClick={() => { setInput(i); toast.info(`Intent selected: ${i}`); }} className="text-xs px-3 py-1.5 rounded-full bg-paper border border-border hover:bg-muted inline-flex items-center gap-1.5">
                   {i} <ChevronRight className="h-3 w-3"/>
                 </button>
               ))}

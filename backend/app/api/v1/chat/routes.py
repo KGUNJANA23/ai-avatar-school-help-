@@ -1,18 +1,17 @@
 from __future__ import annotations
 
 import logging
-from uuid import UUID, uuid4
+from datetime import datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_active_user
 from app.database.session import get_db_session
-from app.models.chat_message import ChatMessage
-from app.models.chat_session import ChatSession
-from app.models.enums import ChatMessageSender
-from app.models.user import User
+from app.models.enums import ChatMessageSender, ChatSessionStatus
 from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
@@ -20,6 +19,14 @@ from app.schemas.chat import (
     ConversationResponse,
     DeleteHistoryResponse,
 )
+from app.schemas.chat_message import ChatMessageResponse
+from app.schemas.chat_session import (
+    ChatSessionResponse,
+    MessageListResponse,
+    SessionListResponse,
+    SessionUpdateRequest,
+)
+from app.schemas.common import SchemaBase
 from app.services.chat_service import (
     AIServiceError,
     DatabaseError,
@@ -31,158 +38,299 @@ from app.services.chat_service import (
     get_user_history,
     process_chat,
 )
-from sqlalchemy import select
+from app.services.chat_session_service import ChatSessionService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
-DEMO_USER_EMAIL = "demo@aether.local"
 
 
-class MessageCreate(BaseModel):
-    session_id: str
-    sender: str
-    message: str
+# ---------------------------------------------------------------------------
+# Request bodies
+# ---------------------------------------------------------------------------
+
+class SessionCreateRequest(SchemaBase):
+    session_title: str = Field(default="New Chat", min_length=1, max_length=255)
+
+
+class MessageSaveRequest(SchemaBase):
+    sender: ChatMessageSender
+    message: str = Field(min_length=1)
     response_time: float | None = None
 
 
-class SessionCreate(BaseModel):
-    session_title: str = "New Session"
+class CompatMessageSaveRequest(SchemaBase):
+    session_id: UUID
+    sender: ChatMessageSender
+    message: str = Field(min_length=1)
 
 
-async def get_or_create_demo_user(session: AsyncSession) -> User:
-    result = await session.execute(select(User).where(User.email == DEMO_USER_EMAIL))
-    user = result.scalar_one_or_none()
-    if user is not None:
-        return user
-
-    user = User(
-        id=uuid4(),
-        full_name="Aether Demo",
-        email=DEMO_USER_EMAIL,
-        password_hash="authentication-disabled",
-    )
-    session.add(user)
-    await session.flush()
-    await session.refresh(user)
-    return user
+class ChatMessageCompatResponse(SchemaBase):
+    id: UUID
+    session_id: UUID
+    sender: ChatMessageSender
+    message: str
+    response_time: float | None = None
+    created_at: datetime
 
 
-@router.get("/sessions")
+# ---------------------------------------------------------------------------
+# Session routes  (all require JWT authentication)
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/sessions",
+    response_model=SessionListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List the authenticated user's chat sessions",
+    description="Retrieves a paginated list of chat sessions owned by the authenticated user.",
+    responses={
+        200: {"description": "List of sessions retrieved successfully", "model": SessionListResponse},
+        401: {"description": "Not authenticated"},
+        500: {"description": "Database or server error"},
+    },
+)
 async def list_sessions(
-    session: AsyncSession = Depends(get_db_session),
-):
-    result = await session.execute(
-        select(ChatSession)
-        .order_by(ChatSession.updated_at.desc())
-    )
-    sessions = result.scalars().all()
-    return [
-        {
-            "id": str(s.id),
-            "session_title": s.session_title,
-            "status": s.status.value,
-            "created_at": s.created_at.isoformat(),
-            "updated_at": s.updated_at.isoformat(),
-        }
-        for s in sessions
-    ]
-
-
-@router.post("/sessions", status_code=status.HTTP_201_CREATED)
-async def create_session(
-    payload: SessionCreate,
-    session: AsyncSession = Depends(get_db_session),
-):
-    demo_user = await get_or_create_demo_user(session)
-    new_session = ChatSession(
-        id=uuid4(),
-        user_id=demo_user.id,
-        session_title=payload.session_title,
-    )
-    session.add(new_session)
-    await session.commit()
-    await session.refresh(new_session)
-    return {
-        "id": str(new_session.id),
-        "session_title": new_session.session_title,
-        "status": new_session.status.value,
-        "created_at": new_session.created_at.isoformat(),
-    }
-
-
-@router.get("/messages/{session_id}")
-async def get_messages(
-    session_id: str,
-    session: AsyncSession = Depends(get_db_session),
-):
+    page: int = Query(1, ge=1, description="Page number (1-indexed)"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    filter_status: ChatSessionStatus | None = Query(None, description="Filter by session status"),
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
+) -> SessionListResponse:
     try:
-        sid = UUID(session_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid session_id")
-
-    result = await session.execute(
-        select(ChatMessage)
-        .where(ChatMessage.session_id == sid)
-        .order_by(ChatMessage.timestamp.asc())
-    )
-    messages = result.scalars().all()
-    return [
-        {
-            "id": str(m.id),
-            "session_id": str(m.session_id),
-            "sender": m.sender.value,
-            "message": m.message,
-            "response_time": m.response_time,
-            "created_at": m.timestamp.isoformat(),
-        }
-        for m in messages
-    ]
-
-
-@router.post("/messages", status_code=status.HTTP_201_CREATED)
-async def save_message(
-    payload: MessageCreate,
-    session: AsyncSession = Depends(get_db_session),
-):
-    try:
-        sid = UUID(payload.session_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid session_id")
-
-    # Check session exists
-    result = await session.execute(select(ChatSession).where(ChatSession.id == sid))
-    chat_session = result.scalar_one_or_none()
-    if chat_session is None:
-        demo_user = await get_or_create_demo_user(session)
-        chat_session = ChatSession(
-            id=sid,
-            user_id=demo_user.id,
-            session_title="Aether Demo Session",
+        logger.info(f"User {current_user.id} requested listing of chat sessions (page {page}, page_size {page_size})")
+        response = await ChatSessionService.list_sessions(
+            db, current_user.id, page=page, page_size=page_size, filter_status=filter_status
         )
-        session.add(chat_session)
-        await session.flush()
+        logger.info(f"Successfully retrieved {len(response.items)} sessions for user {current_user.id}")
+        return response
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error listing chat sessions for user {current_user.id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while listing sessions.",
+        )
 
-    sender_map = {"user": ChatMessageSender.USER, "avatar": ChatMessageSender.AI, "ai": ChatMessageSender.AI}
-    sender = sender_map.get(payload.sender.lower(), ChatMessageSender.USER)
 
-    msg = ChatMessage(
-        id=uuid4(),
-        session_id=sid,
-        sender=sender,
-        message=payload.message,
-        response_time=payload.response_time,
-    )
-    session.add(msg)
-    await session.commit()
-    await session.refresh(msg)
-    return {
-        "id": str(msg.id),
-        "session_id": str(msg.session_id),
-        "sender": msg.sender.value,
-        "message": msg.message,
-        "created_at": msg.timestamp.isoformat(),
-    }
+@router.post(
+    "/sessions",
+    response_model=ChatSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new chat session",
+    description="Creates a new active chat session for the authenticated user.",
+    responses={
+        201: {"description": "Session created successfully", "model": ChatSessionResponse},
+        400: {"description": "Invalid input parameters"},
+        401: {"description": "Not authenticated"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def create_session(
+    payload: SessionCreateRequest,
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
+) -> ChatSessionResponse:
+    try:
+        logger.info(f"User {current_user.id} requested creation of a new chat session: '{payload.session_title}'")
+        response = await ChatSessionService.create_session(db, current_user.id, payload.session_title)
+        logger.info(f"Successfully created chat session {response.id} for user {current_user.id}")
+        return response
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error creating chat session for user {current_user.id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while creating the session.",
+        )
+
+
+@router.get(
+    "/sessions/{session_id}",
+    response_model=ChatSessionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get a single chat session (ownership validated)",
+    description="Retrieves details of a single chat session. Enforces ownership check.",
+    responses={
+        200: {"description": "Session details retrieved successfully", "model": ChatSessionResponse},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only access your own sessions"},
+        404: {"description": "Session not found"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def get_session(
+    session_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
+) -> ChatSessionResponse:
+    try:
+        logger.info(f"User {current_user.id} fetching session details for: {session_id}")
+        response = await ChatSessionService.get_session(db, session_id, current_user.id)
+        logger.info(f"Successfully retrieved session details for {session_id}")
+        return response
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error retrieving chat session {session_id} for user {current_user.id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while retrieving the session.",
+        )
+
+
+@router.patch(
+    "/sessions/{session_id}",
+    response_model=ChatSessionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update session title or status (ownership validated)",
+    description="Updates the title or status of an existing chat session. Enforces ownership check.",
+    responses={
+        200: {"description": "Session updated successfully", "model": ChatSessionResponse},
+        400: {"description": "Invalid update data"},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only update your own sessions"},
+        404: {"description": "Session not found"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def update_session(
+    session_id: UUID,
+    payload: SessionUpdateRequest,
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
+) -> ChatSessionResponse:
+    try:
+        logger.info(f"User {current_user.id} updating session {session_id} fields: {payload.model_dump(exclude_unset=True)}")
+        response = await ChatSessionService.update_session(db, session_id, current_user.id, payload)
+        logger.info(f"Successfully updated chat session {session_id}")
+        return response
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error updating chat session {session_id} for user {current_user.id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while updating the session.",
+        )
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a chat session and all its messages (ownership validated)",
+    description="Deletes a chat session and all messages within it. Enforces ownership check.",
+    responses={
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only delete your own sessions"},
+        404: {"description": "Session not found"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def delete_session(
+    session_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
+):
+    try:
+        logger.info(f"User {current_user.id} requested deletion of session {session_id}")
+        await ChatSessionService.delete_session(db, session_id, current_user.id)
+        logger.info(f"Successfully deleted chat session {session_id} and all related messages")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting chat session {session_id} for user {current_user.id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while deleting the session.",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Message routes  (nested under sessions, all require JWT authentication)
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/sessions/{session_id}/messages",
+    response_model=MessageListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get message history for a session (ownership validated)",
+    description="Retrieves paginated message history for a given chat session. Enforces ownership check.",
+    responses={
+        200: {"description": "Message history retrieved successfully", "model": MessageListResponse},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only access messages in your own sessions"},
+        404: {"description": "Session not found"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def get_messages(
+    session_id: UUID,
+    page: int = Query(1, ge=1, description="Page number (1-indexed)"),
+    page_size: int = Query(50, ge=1, le=200, description="Items per page"),
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
+) -> MessageListResponse:
+    try:
+        logger.info(f"User {current_user.id} fetching messages for session {session_id} (page {page})")
+        response = await ChatSessionService.get_messages(
+            db, session_id, current_user.id, page=page, page_size=page_size
+        )
+        logger.info(f"Successfully retrieved {len(response.items)} messages for session {session_id}")
+        return response
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error retrieving session messages for session {session_id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while retrieving messages.",
+        )
+
+
+@router.post(
+    "/sessions/{session_id}/messages",
+    response_model=ChatMessageResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Save a message to a session (ownership validated)",
+    description="Saves a new chat message to a session. Enforces ownership check.",
+    responses={
+        201: {"description": "Message saved successfully", "model": ChatMessageResponse},
+        400: {"description": "Invalid input parameters"},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only post to your own sessions"},
+        404: {"description": "Session not found"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def save_message(
+    session_id: UUID,
+    payload: MessageSaveRequest,
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
+) -> ChatMessageResponse:
+    try:
+        logger.info(f"User {current_user.id} saving new message to session {session_id} (sender: {payload.sender.value})")
+        response = await ChatSessionService.save_message(
+            db,
+            session_id=session_id,
+            user_id=current_user.id,
+            sender=payload.sender,
+            message=payload.message,
+            response_time=payload.response_time,
+        )
+        logger.info(f"Successfully saved chat message {response.id} to session {session_id}")
+        return response
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error saving session message to session {session_id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while saving the message.",
+        )
 
 
 @router.post(
@@ -221,6 +369,24 @@ async def chat(
     try:
         logger.info(f"Received chat request from user {request.user_id}")
         
+        # Ensure user exists for demo / public access
+        from app.models.user import User
+        from app.models.enums import UserRole
+        from app.utils.security import hash_password
+        
+        user_check = await session.get(User, request.user_id)
+        if user_check is None:
+            logger.info(f"User {request.user_id} not found in database. Provisioning demo user profile.")
+            user_check = User(
+                id=request.user_id,
+                full_name="Demo User",
+                email="demo@example.com",
+                password_hash=hash_password("DemoPassword123!"),
+                role=UserRole.STUDENT,
+            )
+            session.add(user_check)
+            await session.flush()
+        
         # Process chat through service layer
         response = await process_chat(session, request)
         
@@ -253,15 +419,94 @@ async def chat(
         )
 
 
+@router.post(
+    "/stream",
+    summary="Stream message responses token-by-token",
+)
+async def chat_stream(
+    request: ChatRequest,
+    session: AsyncSession = Depends(get_db_session),
+):
+    """
+    POST /chat/stream endpoint
+    
+    Streams the AI response chunk-by-chunk and saves to database in the background.
+    """
+    from app.models.user import User
+    from app.models.enums import UserRole
+    from app.utils.security import hash_password
+    from uuid import uuid4
+    from fastapi.responses import StreamingResponse
+    import asyncio
+    
+    user_check = await session.get(User, request.user_id)
+    if user_check is None:
+        logger.info(f"User {request.user_id} not found. Provisioning dummy user profile.")
+        user_check = User(
+            id=request.user_id,
+            full_name="Demo User",
+            email="demo@example.com",
+            password_hash=hash_password("DemoPassword123!"),
+            role=UserRole.STUDENT,
+        )
+        session.add(user_check)
+        await session.flush()
+        await session.commit()
+
+    from app.ai.provider import get_ai_engine
+    ai_engine = get_ai_engine(session)
+    
+    async def event_generator():
+        full_response = []
+        try:
+            async for chunk in ai_engine.stream_response(
+                user_id=str(request.user_id),
+                user_message=request.message,
+            ):
+                full_response.append(chunk)
+                yield f"data: {chunk}\n\n"
+        except Exception as e:
+            logger.error(f"Stream generation error: {str(e)}")
+            yield "data: [ERROR]\n\n"
+        finally:
+            yield "data: [DONE]\n\n"
+            
+            # Post-stream background db write
+            full_response_text = "".join(full_response)
+            if full_response_text:
+                from app.services.chat_service import save_conversation_bg
+                prompt = await ai_engine.prompt_builder.build_prompt(
+                    user_id=str(request.user_id),
+                    user_message=request.message,
+                )
+                asyncio.create_task(
+                    save_conversation_bg(
+                        user_id=request.user_id,
+                        conversation_id=uuid4(),
+                        user_message=request.message,
+                        ai_response_text=full_response_text,
+                        prompt=prompt,
+                        provider="groq",
+                        model="llama-3.1-8b-instant",
+                        latency=0.5,
+                        tokens_used=0
+                    )
+                )
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
 @router.get(
     "/history/{user_id}",
     response_model=ConversationHistoryResponse,
     status_code=status.HTTP_200_OK,
     summary="Get conversation history for a user",
-    description="Retrieves paginated conversation history for a specific user, sorted by newest first.",
+    description="Retrieves paginated conversation history for a specific user, sorted by newest first. Requires ownership validation.",
     responses={
         200: {"description": "Successful retrieval of conversation history"},
         400: {"description": "Invalid UUID or pagination parameters"},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only access your own history"},
         404: {"description": "User not found"},
         500: {"description": "Database error"},
     },
@@ -271,26 +516,8 @@ async def get_history(
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     limit: int = Query(20, ge=1, le=100, description="Items per page (max 100)"),
     session: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
 ):
-    """
-    GET /chat/history/{user_id} endpoint
-    
-    Retrieves paginated conversation history for a user.
-    
-    Args:
-        user_id: User ID (UUID string)
-        page: Page number (default 1, min 1)
-        limit: Items per page (default 20, min 1, max 100)
-        session: Database session
-        
-    Returns:
-        ConversationHistoryResponse with paginated conversations
-        
-    Raises:
-        HTTPException 400: If UUID is invalid or pagination params are invalid
-        HTTPException 404: If user is not found
-        HTTPException 500: If database operation fails
-    """
     try:
         # Validate UUID
         try:
@@ -302,6 +529,13 @@ async def get_history(
                 detail="Invalid user_id format. Must be a valid UUID.",
             )
         
+        # Enforce ownership check
+        if current_user.id != user_uuid:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this history.",
+            )
+        
         logger.info(f"Fetching history for user {user_id}, page {page}, limit {limit}")
         
         # Get history through service layer
@@ -310,6 +544,8 @@ async def get_history(
         logger.info(f"Successfully retrieved history for user {user_id}")
         return history
         
+    except HTTPException:
+        raise
     except ValidationError as e:
         logger.warning(f"Validation error: {str(e)}")
         raise HTTPException(
@@ -341,10 +577,12 @@ async def get_history(
     response_model=ConversationResponse,
     status_code=status.HTTP_200_OK,
     summary="Get a single conversation",
-    description="Retrieves a single conversation by its ID.",
+    description="Retrieves a single conversation by its ID. Requires ownership validation.",
     responses={
         200: {"description": "Successful retrieval of conversation"},
         400: {"description": "Invalid UUID format"},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only access your own conversations"},
         404: {"description": "Conversation not found"},
         500: {"description": "Database error"},
     },
@@ -352,24 +590,8 @@ async def get_history(
 async def get_conversation(
     conversation_id: str,
     session: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
 ):
-    """
-    GET /chat/conversation/{conversation_id} endpoint
-    
-    Retrieves a single conversation by ID.
-    
-    Args:
-        conversation_id: Conversation ID (UUID string)
-        session: Database session
-        
-    Returns:
-        ConversationResponse with conversation details
-        
-    Raises:
-        HTTPException 400: If UUID is invalid
-        HTTPException 404: If conversation is not found
-        HTTPException 500: If database operation fails
-    """
     try:
         # Validate UUID
         try:
@@ -381,6 +603,22 @@ async def get_conversation(
                 detail="Invalid conversation_id format. Must be a valid UUID.",
             )
         
+        # Load conversation first to check ownership
+        from app.models.conversation import Conversation
+        from sqlalchemy import select
+        result = await session.execute(select(Conversation).where(Conversation.id == conv_uuid))
+        conversation_obj = result.scalar_one_or_none()
+        if conversation_obj is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Conversation {conversation_id} not found.",
+            )
+        if conversation_obj.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this conversation.",
+            )
+            
         logger.info(f"Fetching conversation {conversation_id}")
         
         # Get conversation through service layer
@@ -389,6 +627,8 @@ async def get_conversation(
         logger.info(f"Successfully retrieved conversation {conversation_id}")
         return conversation
         
+    except HTTPException:
+        raise
     except NotFoundError as e:
         logger.warning(f"Not found error: {str(e)}")
         raise HTTPException(
@@ -413,10 +653,11 @@ async def get_conversation(
     "/conversation/{conversation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a conversation",
-    description="Deletes a single conversation by its ID.",
+    description="Deletes a single conversation by its ID. Requires ownership validation.",
     responses={
-        204: {"description": "Conversation deleted successfully"},
         400: {"description": "Invalid UUID format"},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only delete your own conversations"},
         404: {"description": "Conversation not found"},
         500: {"description": "Database error"},
     },
@@ -424,24 +665,8 @@ async def get_conversation(
 async def delete_single_conversation(
     conversation_id: str,
     session: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
 ):
-    """
-    DELETE /chat/conversation/{conversation_id} endpoint
-    
-    Deletes a single conversation by ID.
-    
-    Args:
-        conversation_id: Conversation ID (UUID string)
-        session: Database session
-        
-    Returns:
-        204 No Content on success
-        
-    Raises:
-        HTTPException 400: If UUID is invalid
-        HTTPException 404: If conversation is not found
-        HTTPException 500: If database operation fails
-    """
     try:
         # Validate UUID
         try:
@@ -453,6 +678,22 @@ async def delete_single_conversation(
                 detail="Invalid conversation_id format. Must be a valid UUID.",
             )
         
+        # Load conversation first to check ownership
+        from app.models.conversation import Conversation
+        from sqlalchemy import select
+        result = await session.execute(select(Conversation).where(Conversation.id == conv_uuid))
+        conversation_obj = result.scalar_one_or_none()
+        if conversation_obj is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Conversation {conversation_id} not found.",
+            )
+        if conversation_obj.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to delete this conversation.",
+            )
+            
         logger.info(f"Deleting conversation {conversation_id}")
         
         # Delete conversation through service layer
@@ -461,6 +702,8 @@ async def delete_single_conversation(
         logger.info(f"Successfully deleted conversation {conversation_id}")
         return None
         
+    except HTTPException:
+        raise
     except NotFoundError as e:
         logger.warning(f"Not found error: {str(e)}")
         raise HTTPException(
@@ -486,10 +729,12 @@ async def delete_single_conversation(
     response_model=DeleteHistoryResponse,
     status_code=status.HTTP_200_OK,
     summary="Delete all conversations for a user",
-    description="Deletes all conversations for a specific user and returns the count of deleted conversations.",
+    description="Deletes all conversations for a specific user and returns the count of deleted conversations. Requires ownership validation.",
     responses={
         200: {"description": "Conversations deleted successfully"},
         400: {"description": "Invalid UUID format"},
+        401: {"description": "Not authenticated"},
+        403: {"description": "Forbidden — You can only delete your own history"},
         404: {"description": "User not found"},
         500: {"description": "Database error"},
     },
@@ -497,24 +742,8 @@ async def delete_single_conversation(
 async def delete_all_history(
     user_id: str,
     session: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
 ):
-    """
-    DELETE /chat/history/{user_id} endpoint
-    
-    Deletes all conversations for a user.
-    
-    Args:
-        user_id: User ID (UUID string)
-        session: Database session
-        
-    Returns:
-        DeleteHistoryResponse with count of deleted conversations
-        
-    Raises:
-        HTTPException 400: If UUID is invalid
-        HTTPException 404: If user is not found
-        HTTPException 500: If database operation fails
-    """
     try:
         # Validate UUID
         try:
@@ -526,6 +755,13 @@ async def delete_all_history(
                 detail="Invalid user_id format. Must be a valid UUID.",
             )
         
+        # Enforce ownership check
+        if current_user.id != user_uuid:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to delete this history.",
+            )
+            
         logger.info(f"Deleting all conversations for user {user_id}")
         
         # Delete history through service layer
@@ -534,6 +770,8 @@ async def delete_all_history(
         logger.info(f"Successfully deleted {result.deleted_count} conversations for user {user_id}")
         return result
         
+    except HTTPException:
+        raise
     except NotFoundError as e:
         logger.warning(f"Not found error: {str(e)}")
         raise HTTPException(
@@ -588,6 +826,24 @@ async def chat_stream(
     try:
         logger.info(f"Received streaming chat request from user {request.user_id}")
         
+        # Ensure user exists for demo / public access
+        from app.models.user import User
+        from app.models.enums import UserRole
+        from app.utils.security import hash_password
+        
+        user_check = await session.get(User, request.user_id)
+        if user_check is None:
+            logger.info(f"User {request.user_id} not found in database. Provisioning demo user profile.")
+            user_check = User(
+                id=request.user_id,
+                full_name="Demo User",
+                email="demo@example.com",
+                password_hash=hash_password("DemoPassword123!"),
+                role=UserRole.STUDENT,
+            )
+            session.add(user_check)
+            await session.flush()
+        
         # Validate message
         if not request.message or not request.message.strip():
             logger.warning("Empty message received")
@@ -630,4 +886,144 @@ async def chat_stream(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred. Please try again later.",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Frontend compatibility routes (unauthenticated)
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/messages/{session_id}",
+    response_model=list[ChatMessageCompatResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Get message history for a session (Frontend Compatibility)",
+    description="Retrieves a flat list of messages for a session. Anonymous access allowed for demo.",
+    responses={
+        200: {"description": "List of messages retrieved successfully"},
+        400: {"description": "Invalid UUID format"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def get_messages_compat(
+    session_id: str,
+    session: AsyncSession = Depends(get_db_session),
+) -> list[ChatMessageCompatResponse]:
+    try:
+        logger.info(f"Compat: Fetching messages for session {session_id}")
+        try:
+            session_uuid = UUID(session_id)
+        except ValueError:
+            logger.warning(f"Compat: Invalid UUID format {session_id}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid session_id format. Must be a valid UUID.",
+            )
+        
+        from app.repositories.chat_message import ChatMessageRepository
+        messages, _ = await ChatMessageRepository.list_for_session(
+            session, session_uuid, page=1, page_size=100
+        )
+        
+        return [
+            ChatMessageCompatResponse(
+                id=m.id,
+                session_id=m.session_id,
+                sender=m.sender,
+                message=m.message,
+                response_time=m.response_time,
+                created_at=m.timestamp,
+            )
+            for m in messages
+        ]
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Compat: Error fetching messages for {session_id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while fetching messages.",
+        )
+
+
+@router.post(
+    "/messages",
+    response_model=ChatMessageCompatResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Save a message to a session (Frontend Compatibility)",
+    description="Saves a new chat message to a session. Creates session dynamically if missing.",
+    responses={
+        201: {"description": "Message saved successfully"},
+        400: {"description": "Invalid input parameters"},
+        500: {"description": "Database or server error"},
+    },
+)
+async def save_message_compat(
+    payload: CompatMessageSaveRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> ChatMessageCompatResponse:
+    try:
+        logger.info(f"Compat: Saving message to session {payload.session_id}")
+        from app.repositories.chat_session import ChatSessionRepository
+        from app.repositories.chat_message import ChatMessageRepository
+        from app.models.chat_session import ChatSession
+        from sqlalchemy import select
+        
+        # Check if session exists
+        chat_session = await ChatSessionRepository.get_by_id(session, payload.session_id)
+        if chat_session is None:
+            logger.info(f"Compat: Session {payload.session_id} not found. Provisioning dummy session.")
+            from app.models.user import User
+            from app.models.enums import UserRole
+            from app.utils.security import hash_password
+            
+            user_query = select(User)
+            user_res = await session.execute(user_query)
+            user = user_res.scalars().first()
+            if user is None:
+                user = User(
+                    id=UUID("20260000-0000-4000-8000-000000000000"),
+                    full_name="Demo User",
+                    email="demo@example.com",
+                    password_hash=hash_password("DemoPassword123!"),
+                    role=UserRole.STUDENT,
+                )
+                session.add(user)
+                await session.flush()
+            
+            chat_session = ChatSession(
+                id=payload.session_id,
+                user_id=user.id,
+                session_title="Demo Session",
+            )
+            session.add(chat_session)
+            await session.flush()
+        
+        # Save message
+        msg = await ChatMessageRepository.save(
+            session,
+            session_id=payload.session_id,
+            sender=payload.sender,
+            message=payload.message,
+        )
+        await session.commit()
+        await session.refresh(msg)
+        
+        logger.info(f"Compat: Message {msg.id} saved successfully to session {payload.session_id}")
+        return ChatMessageCompatResponse(
+            id=msg.id,
+            session_id=msg.session_id,
+            sender=msg.sender,
+            message=msg.message,
+            response_time=msg.response_time,
+            created_at=msg.timestamp,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Compat: Error saving message to session {payload.session_id}: {str(e)}", exc_info=True)
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while saving the message.",
         )

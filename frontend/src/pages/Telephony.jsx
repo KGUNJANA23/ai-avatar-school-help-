@@ -1,12 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Phone, Hash, Globe2, Activity, ShieldCheck, Cable, Sparkles, ArrowUpRight, Server, Waves } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { apiGet, apiPost, apiPut } from "@/lib/api";
+import { toast } from "sonner";
 
-const NODES = [
+const NODES_DEFAULT = [
   { id: "sip-01", region: "US-West", load: 62, latency: 22, state: "stable" },
   { id: "sip-02", region: "EU-Central", load: 78, latency: 31, state: "stable" },
   { id: "sip-03", region: "AP-South", load: 41, latency: 38, state: "warming" },
@@ -24,18 +26,87 @@ export default function Telephony() {
   const [active, setActive] = useState(true);
   const [gain, setGain] = useState([72]);
   const [bargein, setBargein] = useState(true);
+  
+  const [statusInfo, setStatusInfo] = useState({
+    connected: true,
+    phone_number: "+1 (617) 555-8821",
+    sid: "PN8c7a6e1234bc5678def90abcdef12345",
+    carrier: "Twilio Voice",
+    country: "US"
+  });
+  const [nodes, setNodes] = useState(NODES_DEFAULT);
+
+  useEffect(() => {
+    const loadTelephony = async () => {
+      try {
+        const statusData = await apiGet("/api/v1/telephony/status");
+        const nodesData = await apiGet("/api/v1/telephony/nodes");
+        setStatusInfo(statusData);
+        if (nodesData && nodesData.length > 0) {
+          const mapped = nodesData.map((node, i) => ({
+            id: node.id || `sip-0${i+1}`,
+            region: node.name || "Unknown Region",
+            load: node.status === "active" ? 68 : 25,
+            latency: parseInt(node.latency) || 45,
+            state: node.status === "active" ? "stable" : "standby"
+          }));
+          setNodes(mapped);
+        }
+      } catch (err) {
+        console.error("Failed to load telephony data:", err);
+      }
+    };
+    loadTelephony();
+  }, []);
+
+  const handleProvision = async () => {
+    try {
+      const payload = { area_code: "212", country_code: "US" };
+      const updated = await apiPost("/api/v1/telephony/provision", payload);
+      setStatusInfo(updated);
+      toast.success(`Successfully provisioned ${updated.phone_number}`);
+    } catch (err) {
+      toast.error("Failed to provision phone number.");
+    }
+  };
+
+  const handleSettingsUpdate = async (activeVal, gainVal, bargeinVal) => {
+    try {
+      await apiPut("/api/v1/telephony/settings", {
+        inbound_url: "http://localhost:8000/api/v1/telephony/inbound",
+        outbound_url: "http://localhost:8000/api/v1/telephony/outbound",
+        recording_enabled: bargeinVal
+      });
+    } catch (_) {}
+  };
+
+  const onActiveChange = (v) => {
+    setActive(v);
+    handleSettingsUpdate(v, gain[0], bargein);
+  };
+
+  const onGainChange = (v) => {
+    setGain(v);
+    handleSettingsUpdate(active, v[0], bargein);
+  };
+
+  const onBargeinChange = (v) => {
+    setBargein(v);
+    handleSettingsUpdate(active, gain[0], v);
+  };
+
   return (
     <div className="mx-auto max-w-7xl px-5 sm:px-8 py-10">
       <Header overline="Telephony engine" title="Aetheric carrier mesh" sub="Configure SIP trunks, DID numbers, codecs and routing. Every dial tone, calibrated." actions={(
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="border-border bg-paper"><Activity className="h-3 w-3 mr-1 text-success"/> 14ms RTT</Badge>
-          <Button className="rounded-full bg-gradient-primary text-primary-foreground"><Sparkles className="h-4 w-4 mr-1.5"/> Provision DID</Button>
+          <Button onClick={handleProvision} className="rounded-full bg-gradient-primary text-primary-foreground"><Sparkles className="h-4 w-4 mr-1.5"/> Provision DID</Button>
         </div>
       )} />
 
       {/* Top stats */}
       <div className="mt-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Stat icon={Phone} label="Active calls" value="1,482" delta="+12.4%" tone="success" />
+        <Stat icon={Phone} label="Active calls" value="1,482" delta="All stable" tone="success" />
         <Stat icon={Globe2} label="Connected DIDs" value="94" delta="+3 today" tone="primary" />
         <Stat icon={Cable} label="SIP trunks" value="12" delta="All stable" tone="sage" />
         <Stat icon={ShieldCheck} label="SLA (30d)" value="99.94%" delta="+0.02" tone="primary" />
@@ -69,11 +140,11 @@ export default function Telephony() {
                 </path>
               ))}
             </svg>
-            {NODES.map((n, i) => {
+            {nodes.map((n, i) => {
               const xs = ["10%", "45%", "82%", "45%"];
               const ys = ["24%", "48%", "28%", "78%"];
               return (
-                <div key={n.id} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: xs[i], top: ys[i] }}>
+                <div key={n.id} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: xs[i] || "10%", top: ys[i] || "24%" }}>
                   <div className="relative group">
                     <div className="h-14 w-14 rounded-2xl bg-paper border border-border shadow-soft grid place-items-center">
                       <Server className="h-5 w-5 text-primary"/>
@@ -88,7 +159,7 @@ export default function Telephony() {
             })}
           </div>
           <div className="mt-6 grid grid-cols-4 gap-3">
-            {NODES.map(n => (
+            {nodes.map(n => (
               <div key={n.id} className="rounded-xl bg-paper border border-border p-3">
                 <div className="flex items-center justify-between">
                   <div className="text-xs font-mono uppercase tracking-[0.18em] text-muted-foreground">{n.id}</div>
@@ -113,12 +184,12 @@ export default function Telephony() {
           <p className="mt-1 text-sm text-muted-foreground">Tune the carrier-side behavior of the avatar layer.</p>
           <div className="mt-6 space-y-5">
             <Param icon={Waves} label="Input gain" value={`${gain[0]}%`}>
-              <Slider value={gain} onValueChange={setGain} max={100} step={1}/>
+              <Slider value={gain} onValueChange={onGainChange} max={100} step={1}/>
             </Param>
             <Param icon={Sparkles} label="Barge-in" value={bargein ? "on" : "off"}>
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">Allow callers to interrupt the avatar</span>
-                <Switch checked={bargein} onCheckedChange={setBargein}/>
+                <Switch checked={bargein} onCheckedChange={onBargeinChange}/>
               </div>
             </Param>
             <Param icon={ShieldCheck} label="DTMF passthrough" value="enabled">
@@ -136,10 +207,10 @@ export default function Telephony() {
             </Param>
             <div className="flex items-center justify-between rounded-xl border border-border bg-paper p-3">
               <div>
-                <div className="text-sm font-medium">Engine status</div>
-                <div className="text-xs text-muted-foreground">{active ? "Routing inbound calls" : "Paused"}</div>
+                <div className="text-sm font-medium">Engine status ({statusInfo.carrier})</div>
+                <div className="text-xs text-muted-foreground">{active ? `Routing inbound calls to ${statusInfo.phone_number}` : "Paused"}</div>
               </div>
-              <Switch checked={active} onCheckedChange={setActive}/>
+              <Switch checked={active} onCheckedChange={onActiveChange}/>
             </div>
           </div>
         </div>

@@ -60,12 +60,15 @@ class AuthService:
     @staticmethod
     async def refresh(session: AsyncSession, payload: RefreshTokenRequest) -> TokenResponse:
         token_data = AuthService._decode_refresh_token(payload.refresh_token)
-        jti = get_token_jti(token_data)
-        subject = get_token_subject(token_data)
+        try:
+            jti = get_token_jti(token_data)
+            subject = get_token_subject(token_data)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token claims") from exc
         user = await AuthService._get_active_user_by_subject(session, subject)
 
-        token_record = await RefreshTokenRepository.get_by_jti(session, jti)
-        if token_record is None or token_record.revoked_at is not None:
+        token_record = await RefreshTokenRepository.get_valid_by_jti(session, jti)
+        if token_record is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token is invalid or revoked")
         if token_record.token_hash != hash_token(payload.refresh_token):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token is invalid or revoked")
@@ -80,8 +83,10 @@ class AuthService:
             try:
                 token_data = AuthService._decode_refresh_token(refresh_token)
                 jti = get_token_jti(token_data)
-            except HTTPException:
+            except (HTTPException, ValueError) as exc:
                 await session.rollback()
+                if isinstance(exc, ValueError):
+                    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token claims") from exc
                 raise
             await RefreshTokenRepository.revoke_by_jti(session, jti, reason="logout")
         elif user_id is not None:

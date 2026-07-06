@@ -24,13 +24,13 @@ logger = logging.getLogger(__name__)
 class GroqProvider(BaseProvider):
     """Groq provider implementation using official Groq SDK."""
     
-    def __init__(self, api_key: str, model: str = "llama-3.3-70b-versatile", **kwargs):
+    def __init__(self, api_key: str, model: str = "llama-3.1-8b-instant", **kwargs):
         """
         Initialize Groq provider.
         
         Args:
             api_key: Groq API key
-            model: Model name (default: llama-3.3-70b-versatile)
+            model: Model name (default: llama-3.1-8b-instant)
             **kwargs: Additional configuration (timeout, etc.)
         """
         super().__init__(api_key, model, **kwargs)
@@ -50,6 +50,46 @@ class GroqProvider(BaseProvider):
                 logger.error("Groq package not installed. Run: pip install groq")
                 raise ProviderError("Groq package not installed. Run: pip install groq")
         return self._client
+
+    @staticmethod
+    def _build_messages(prompt: str) -> list[dict]:
+        """
+        Convert the flat prompt produced by PromptBuilder into the
+        OpenAI-compatible messages array that Groq expects.
+
+        PromptBuilder prefixes the system instructions with 'SYSTEM:\n' and
+        the user turn with 'USER MESSAGE:\n'.  We split on those markers so
+        that the model receives the system prompt in the correct role slot
+        rather than buried inside the user message.
+
+        Falls back to a single user message when the markers are absent so
+        that the method is safe to call with arbitrary prompt strings.
+        """
+        messages: list[dict] = []
+
+        # Extract system section (between "SYSTEM:\n" and the next section)
+        system_text = ""
+        user_text = prompt
+
+        if prompt.startswith("SYSTEM:\n"):
+            # Find where the user message begins
+            user_marker = "\nUSER MESSAGE:\n"
+            user_marker_idx = prompt.find(user_marker)
+            if user_marker_idx != -1:
+                # Everything between "SYSTEM:\n" and "\nUSER MESSAGE:\n" is the system block
+                system_text = prompt[len("SYSTEM:\n"):user_marker_idx].strip()
+                # Everything after "\nUSER MESSAGE:\n" is the user turn
+                user_text = prompt[user_marker_idx + len(user_marker):].strip()
+            else:
+                # No user message marker — treat whole thing as system + empty user
+                system_text = prompt[len("SYSTEM:\n"):].strip()
+                user_text = ""
+
+        if system_text:
+            messages.append({"role": "system", "content": system_text})
+
+        messages.append({"role": "user", "content": user_text or prompt})
+        return messages
     
     async def generate_response(
         self,
@@ -77,7 +117,7 @@ class GroqProvider(BaseProvider):
             
             response = await client.chat.completions.create(
                 model=self.model,
-                messages=[{"role": "user", "content": prompt}],
+                messages=self._build_messages(prompt),
                 temperature=temperature,
                 max_tokens=max_tokens,
                 **kwargs
@@ -142,7 +182,7 @@ class GroqProvider(BaseProvider):
             
             stream = await client.chat.completions.create(
                 model=self.model,
-                messages=[{"role": "user", "content": prompt}],
+                messages=self._build_messages(prompt),
                 temperature=temperature,
                 max_tokens=max_tokens,
                 stream=True,

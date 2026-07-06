@@ -19,7 +19,14 @@ from app.schemas.memory import (
     UserContextResponse,
 )
 from app.schemas.chat_message import ChatMessageCreate, ChatMessageResponse, ChatMessageUpdate
-from app.schemas.chat_session import ChatSessionCreate, ChatSessionResponse, ChatSessionUpdate
+from app.schemas.chat_session import (
+    ChatSessionCreate,
+    ChatSessionResponse,
+    ChatSessionUpdate,
+    MessageListResponse,
+    SessionListResponse,
+    SessionUpdateRequest,
+)
 from app.schemas.feedback import FeedbackCreate, FeedbackResponse, FeedbackUpdate
 from app.schemas.knowledge_base import KnowledgeBaseCreate, KnowledgeBaseResponse, KnowledgeBaseUpdate
 from app.schemas.system_log import SystemLogCreate, SystemLogResponse, SystemLogUpdate
@@ -57,6 +64,9 @@ __all__ = [
 	"ChatSessionCreate",
 	"ChatSessionResponse",
 	"ChatSessionUpdate",
+	"MessageListResponse",
+	"SessionListResponse",
+	"SessionUpdateRequest",
 	"LoginRequest",
 	"LogoutRequest",
 	"MemoryCreate",

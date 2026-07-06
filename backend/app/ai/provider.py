@@ -68,7 +68,7 @@ class AIEngine:
             if not api_key or api_key == "gsk_your-groq-api-key-here":
                 logger.warning("GROQ_API_KEY not set or using placeholder, AI features will be limited")
                 # Return provider with placeholder key for health check
-            model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+            model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
             return GroqProvider(api_key=api_key or "placeholder", model=model)
         
         elif provider_name == "openai":

@@ -36,7 +36,7 @@ class Settings(BaseModel):
     # AI Engine Configuration
     llm_provider: str = "groq"
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "llama-3.1-8b-instant"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-pro"
     ollama_base_url: str = "http://localhost:11434"
@@ -117,7 +117,7 @@ def get_settings() -> Settings:
         groq_api_key=os.getenv("GROQ_API_KEY", ""),
         groq_model=os.getenv(
     "GROQ_MODEL",
-    "llama-3.3-70b-versatile"
+    "llama-3.1-8b-instant"
 ),
         gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-pro"),

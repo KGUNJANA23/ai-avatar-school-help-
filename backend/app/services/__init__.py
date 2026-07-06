@@ -1,6 +1,7 @@
 """Service layer package."""
 
 from app.services.auth import AuthService
+from app.services.chat_session_service import ChatSessionService as ChatSessionService
 from app.services.chat_service import (
     AIServiceError,
     DatabaseError,
@@ -26,6 +27,7 @@ from app.services.users import UserService
 
 __all__ = [
     "AuthService",
+    "ChatSessionService",
     "AIServiceError",
     "DatabaseError",
     "NotFoundError",

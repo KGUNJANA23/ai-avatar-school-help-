@@ -20,6 +20,18 @@ class RefreshTokenRepository(AsyncRepository[RefreshToken]):
         return result.scalar_one_or_none()
 
     @classmethod
+    async def get_valid_by_jti(cls, session: AsyncSession, jti: str) -> RefreshToken | None:
+        """Return a token only if it exists, is not revoked, and has not expired."""
+        now = datetime.now(timezone.utc)
+        result = await session.execute(
+            select(cls.model)
+            .where(cls.model.jti == jti)
+            .where(cls.model.revoked_at.is_(None))
+            .where(cls.model.expires_at > now)
+        )
+        return result.scalar_one_or_none()
+
+    @classmethod
     async def revoke_by_jti(cls, session: AsyncSession, jti: str, *, reason: str | None = None) -> RefreshToken | None:
         revoked_at = datetime.now(timezone.utc)
         await session.execute(

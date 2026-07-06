@@ -1,13 +1,15 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Header } from "@/pages/Telephony";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ArrowUpRight, Plug, Search, Sparkles, CheckCircle2, GraduationCap, MessageSquare, CreditCard, Calendar, Mail, Database, Slack, Zap } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { apiGet, apiPost, apiDelete } from "@/lib/api";
+import { toast } from "sonner";
 
 const CATS = ["All", "Telephony", "LLM", "Voice", "CRM & SIS", "Comms", "Payments", "Calendars"];
 
-const PROVIDERS = [
+const PROVIDERS_STATIC = [
   { name: "Twilio",        cat: "Telephony", desc: "PSTN, SIP trunks, programmable voice and number provisioning.", status: "connected", color: "#e3553a" },
   { name: "Plivo",         cat: "Telephony", desc: "Alternative carrier with global DIDs and SMS.", status: "available", color: "#33b5b5" },
   { name: "Groq",          cat: "LLM",       desc: "LPU-accelerated inference for sub-300ms LLM responses.", status: "connected", color: "#0f6f4d" },
@@ -28,9 +30,52 @@ const ICONS = {
 };
 
 export default function Integrations() {
-  const [q, setQ] = React.useState("");
-  const [cat, setCat] = React.useState("All");
-  const filtered = PROVIDERS.filter(p => (cat === "All" || p.cat === cat) && (p.name + p.desc).toLowerCase().includes(q.toLowerCase()));
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("All");
+  const [integrationsList, setIntegrationsList] = useState([]);
+
+  const loadIntegrations = async () => {
+    try {
+      const data = await apiGet("/api/v1/integrations");
+      setIntegrationsList(data);
+    } catch (err) {
+      console.error("Failed to load integrations status:", err);
+    }
+  };
+
+  useEffect(() => {
+    loadIntegrations();
+  }, []);
+
+  const handleToggleConnect = async (name, currentlyConnected) => {
+    try {
+      if (currentlyConnected) {
+        await apiDelete(`/api/v1/integrations/${name.toLowerCase()}`);
+        toast.success(`Disconnected from ${name}`);
+      } else {
+        await apiPost(`/api/v1/integrations/${name.toLowerCase()}/connect`, {
+          api_key: "gsk_dummy_integration_key_12345",
+          api_secret: ""
+        });
+        toast.success(`Connected to ${name}`);
+      }
+      loadIntegrations();
+    } catch (err) {
+      toast.error(`Failed to configure ${name}: ${err.message}`);
+    }
+  };
+
+  const providers = PROVIDERS_STATIC.map(p => {
+    const nameKey = p.name.includes("Gmail") ? "gmail" : p.name.toLowerCase();
+    const match = integrationsList.find(i => i.name === nameKey);
+    if (match) {
+      return { ...p, status: match.connected ? "connected" : "available" };
+    }
+    return p;
+  });
+
+  const filtered = providers.filter(p => (cat === "All" || p.cat === cat) && (p.name + p.desc).toLowerCase().includes(q.toLowerCase()));
+
   return (
     <div className="mx-auto max-w-7xl px-5 sm:px-8 py-10">
       <Header overline="Universal connectivity" title="Dock Aether into your campus stack." sub="60+ ready integrations across telephony, LLMs, voice, SIS, CRM, calendars and payments — plus a typed SDK to bring your own." actions={(
@@ -65,7 +110,7 @@ export default function Integrations() {
                   <div className="flex items-center justify-between">
                     <div className="font-display text-xl text-ink leading-tight">{p.name}</div>
                     {connected ? <Badge className="bg-success/10 text-success border-success/30" variant="outline"><CheckCircle2 className="h-3 w-3 mr-1"/> Connected</Badge>
-                              : <Badge className="bg-muted text-muted-foreground border-border" variant="outline">Available</Badge>}
+                               : <Badge className="bg-muted text-muted-foreground border-border" variant="outline">Available</Badge>}
                   </div>
                   <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-muted-foreground">{p.cat}</div>
                 </div>
@@ -73,8 +118,8 @@ export default function Integrations() {
               <p className="mt-3 text-sm text-muted-foreground">{p.desc}</p>
               <div className="mt-auto pt-5 flex items-center justify-between">
                 <a className="text-xs font-mono uppercase tracking-[0.18em] text-primary inline-flex items-center gap-1.5">Docs <ArrowUpRight className="h-3 w-3"/></a>
-                <Button size="sm" variant={connected ? "outline" : "default"} className={connected ? "rounded-full" : "rounded-full bg-gradient-primary text-primary-foreground"}>
-                  {connected ? "Manage" : "Connect"}
+                <Button size="sm" onClick={() => handleToggleConnect(p.name, connected)} variant={connected ? "outline" : "default"} className={connected ? "rounded-full" : "rounded-full bg-gradient-primary text-primary-foreground"}>
+                  {connected ? "Disconnect" : "Connect"}
                 </Button>
               </div>
             </div>

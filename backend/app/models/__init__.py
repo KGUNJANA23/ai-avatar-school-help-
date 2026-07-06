@@ -19,6 +19,7 @@ from app.models.enums import (
 from app.models.feedback import Feedback
 from app.models.knowledge_base import KnowledgeBase
 from app.models.memory import Memory
+from app.models.refresh_token import RefreshToken
 from app.models.system_log import SystemLog
 from app.models.telephony_log import TelephonyLog
 from app.models.user import User
@@ -38,6 +39,7 @@ __all__ = [
 	"Memory",
 	"MemoryCategory",
 	"MemoryImportance",
+	"RefreshToken",
 	"SystemLog",
 	"SystemLogLevel",
 	"TelephonyCallStatus",
