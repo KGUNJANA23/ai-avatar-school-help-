@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
 from pydantic import Field, field_validator
@@ -13,6 +13,10 @@ class ChatRequest(SchemaBase):
     
     user_id: UUID = Field(..., description="User ID")
     message: str = Field(..., min_length=1, description="User message")
+    language: Optional[str] = Field(None, description="Active user language locale")
+    avatar: Optional[str] = Field("aria", description="Active selected avatar variant")
+    tone: Optional[dict] = Field(None, description="Tone settings from Prompt Studio")
+    customPrompt: Optional[str] = Field(None, description="Custom system prompt from Prompt Studio")
     
     @field_validator("message")
     @classmethod

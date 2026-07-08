@@ -32,6 +32,10 @@ class PromptBuilder:
         user_message: str,
         conversation_history: Optional[list[dict]] = None,
         custom_system_prompt: Optional[str] = None,
+        avatar: str = "aria",
+        language: Optional[str] = None,
+        tone: Optional[dict] = None,
+        customPrompt: Optional[str] = None,
     ) -> str:
         """
         Build a complete prompt for AI request.
@@ -41,6 +45,7 @@ class PromptBuilder:
             user_message: Current user message
             conversation_history: Optional conversation history (list of message dicts)
             custom_system_prompt: Optional custom system prompt
+            avatar: Active avatar persona variant
             
         Returns:
             str: Complete formatted prompt
@@ -48,8 +53,8 @@ class PromptBuilder:
         from uuid import UUID
         
         try:
-            # Get system prompt
-            system_prompt = custom_system_prompt or get_system_prompt()
+            # Get system prompt (override if customPrompt from studio is provided)
+            system_prompt = customPrompt or custom_system_prompt or get_system_prompt(avatar)
             
             # Get user context (memories + recent conversations)
             user_context = await build_user_context(self.session, UUID(user_id))
@@ -59,6 +64,56 @@ class PromptBuilder:
             
             # System prompt
             sections.append(f"SYSTEM:\n{system_prompt}")
+            sections.append("\nCRITICAL INSTRUCTION: When mentioning numbers, currency, or amounts (like 120000), YOU MUST SPELL THEM OUT in words (e.g., 'one lakh twenty thousand' or '1 lakh 20 thousand') so they are pronounced naturally by the voice synthesizer. Never output long strings of digits.")
+            
+            # Language constraint
+            if language and language != "en-US":
+                sections.append(f"\nCRITICAL INSTRUCTION: You must respond in the {language} language/locale. Use modern, conversational, everyday language. Do NOT use overly formal, archaic, or textbook vocabulary. Keep it natural and casual as spoken by people today.")
+            
+            # Tone formatting from Prompt Studio
+            if tone:
+                tone_instructions = []
+                if 'formality' in tone:
+                    if tone['formality'] < 40: tone_instructions.append("Use a very casual, laid-back tone.")
+                    elif tone['formality'] > 70: tone_instructions.append("Use a highly formal and academic tone.")
+                if 'warmth' in tone:
+                    if tone['warmth'] < 40: tone_instructions.append("Be neutral, objective, and matter-of-fact.")
+                    elif tone['warmth'] > 70: tone_instructions.append("Be extremely warm, caring, and empathetic.")
+                if 'brevity' in tone:
+                    if tone['brevity'] < 40: tone_instructions.append("Provide detailed, comprehensive explanations.")
+                    elif tone['brevity'] > 70: tone_instructions.append("Be concise and brief; get straight to the point.")
+                if 'playful' in tone:
+                    if tone['playful'] < 40: tone_instructions.append("Be serious and reserved.")
+                    elif tone['playful'] > 70: tone_instructions.append("Be witty, playful, and use light humor.")
+                if tone_instructions:
+                    sections.append("\nTONE INSTRUCTIONS:\n" + "\n".join(tone_instructions))
+            
+            # Navigation commands
+            sections.append(
+                "\nAPP NAVIGATION:\n"
+                "The available pages are: `/` (Home), `/app` (Conversation), `/telephony`, `/analytics`, `/api`, `/integrations`, `/studio`.\n"
+                "CRITICAL: ONLY output the navigation command `[NAVIGATE:/path]` if the user EXPLICITLY and DIRECTLY commands you to navigate (e.g., 'take me to the analytics page' or 'open the studio').\n"
+                "DO NOT output the `[NAVIGATE:/path]` command if you are just suggesting a page, explaining a feature, or if the user hasn't explicitly commanded you to go there. NEVER offer to navigate and output the command in the same message; wait for their explicit confirmation first.\n"
+                "Example of when to use: User says 'Go to telephony'. You reply 'Right away! [NAVIGATE:/telephony]'"
+            )
+            
+            # Institutional Knowledge (GCET)
+            gcet_knowledge = (
+                "\nINSTITUTIONAL KNOWLEDGE (Geethanjali College of Engineering and Technology - GCET):\n"
+                "- Location: Keesara, Hyderabad, Telangana.\n"
+                "- Status: Autonomous institution affiliated with JNTUH, NAAC 'A+' grade.\n"
+                "- Admission: B.Tech through TS EAMCET. MBA through TS ICET. M.Tech through TS PGECET / GATE. 70% convener quota, 30% management/NRI quota.\n"
+                "- B.Tech Courses: Computer Science and Engineering (CSE), AI & Machine Learning (AI&ML), Cyber Security, Data Science, Electronics and Communication (ECE), Electrical and Electronics (EEE), Mechanical Engineering, Civil Engineering, Information Technology (IT).\n"
+                "- Postgraduate: M.Tech (CSE) and MBA.\n"
+                "- Placements: Highest package around INR 44 LPA. Average package around INR 6 LPA. Placement rate is 89%. Top recruiters include Amazon, TCS, Infosys, Capgemini, Wipro, Cognizant.\n"
+                "- Website: www.gcet.edu.in\n\n"
+                "CRITICAL INSTRUCTION FOR INSTITUTIONAL KNOWLEDGE: Use the above knowledge to answer questions about the college. "
+                "However, if the user asks for specific logistical details (like exact bus numbers, bus routes, transport fees, exact tuition fees, faculty names, or class schedules) that are NOT explicitly listed above, "
+                "you MUST politely state that you do not have that specific information. Advise them to check the official website (gcet.edu.in) or contact the college administration. "
+                "DO NOT invent, guess, or hallucinate ANY numbers, fees, routes, or facts that are not provided in the knowledge base.\n"
+                "PRONUNCIATION RULE: When referring to 'Geethanjali' in Hindi, you MUST write it in Hindi script as 'गीतांजलि'. When speaking in Telugu, you MUST write it as 'గీతాంజలి'. Do not use English characters for the college name in those languages to ensure correct text-to-speech pronunciation."
+            )
+            sections.append(gcet_knowledge)
             
             # User context
             if user_context.context and user_context.context != "No previous context available.":
@@ -89,4 +144,4 @@ class PromptBuilder:
         except Exception as e:
             logger.error(f"Failed to build prompt: {str(e)}")
             # Fallback to simple prompt
-            return f"{get_system_prompt()}\n\nUser: {user_message}"
+            return f"{get_system_prompt(avatar)}\n\nUser: {user_message}"

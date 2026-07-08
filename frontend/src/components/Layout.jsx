@@ -1,53 +1,53 @@
 import React, { useEffect, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, Phone, BarChart3, Code2, Plug, Sparkles, GraduationCap, Menu, X } from "lucide-react";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { BookOpen, Phone, BarChart3, Code2, Plug, Sparkles, GraduationCap, Menu, X, KeyRound, Mail, User as UserIcon, Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import FloatingDecor from "@/components/FloatingDecor";
+import { getToken, setToken, getUser, setUser, apiPost } from "@/lib/api";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 const NAV = [
   { to: "/", label: "Overview" },
-  { to: "/app", label: "Live Demo" },
-  { to: "/telephony", label: "Telephony" },
+  { to: "/app", label: "Robot Avatar" },
+  { to: "/telephony", label: "Telephony Engine" },
   { to: "/analytics", label: "Analytics" },
-  { to: "/api", label: "API" },
-  { to: "/integrations", label: "Integrations" },
   { to: "/studio", label: "Prompt Studio" }
 ];
 
-export const Nav = () => {
+// Global states for Auth Modal triggers
+let triggerShowAuthModalGlobal = () => {};
+
+export function showAuthModal() {
+  triggerShowAuthModalGlobal();
+}
+
+export const Nav = ({ user, onAuthChange, showAuth, setShowAuth }) => {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [user, setUser] = useState(null);
   const loc = useLocation();
-  const navigate = useNavigate();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll);
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("aether_user");
-      setUser(saved ? JSON.parse(saved) : null);
-    } catch (_) {
-      setUser(null);
-    }
-  }, [loc.pathname]);
-
-  const handleSignOut = () => {
-    localStorage.removeItem("aether_user");
-    setUser(null);
-    toast.info("Signed out successfully.");
-    navigate("/");
-  };
-
   useEffect(() => setOpen(false), [loc.pathname]);
 
-  const visibleNav = user ? NAV : NAV.filter(n => n.to === "/");
+  const handleLogout = async () => {
+    try {
+      await apiPost("/api/v1/auth/logout");
+    } catch (_) {}
+    setToken(null);
+    setUser(null);
+    onAuthChange();
+    toast.success("Signed out successfully.");
+  };
+
+  const visibleNav = NAV;
 
   return (
     <header className={cn(
@@ -76,18 +76,15 @@ export const Nav = () => {
         <div className="hidden lg:flex items-center gap-2">
           {user ? (
             <div className="flex items-center gap-3">
-              <div className="h-8 w-8 rounded-full bg-gradient-primary text-primary-foreground grid place-items-center font-mono text-xs font-semibold shadow-soft" title={user.email}>
-                {(user.name || "Student").split(" ").map(s => s[0]).join("")}
-              </div>
-              <button onClick={handleSignOut} className="text-sm font-medium px-4 py-2 rounded-full border border-border bg-paper hover:bg-muted text-foreground transition-all">Sign out</button>
+              <span className="text-sm text-ink font-semibold">Hi, {user.full_name ? user.full_name.split(' ')[0] : "Student"}</span>
+              <button onClick={handleLogout} className="text-xs font-semibold px-4 py-2 rounded-full border border-border bg-paper hover:bg-muted text-ink shadow-soft transition-all">
+                Sign Out
+              </button>
             </div>
           ) : (
-            <>
-              <Link to="/auth" className="text-sm font-medium px-3 py-2 rounded-full text-foreground/80 hover:text-ink">Sign in</Link>
-              <Link to="/auth" className="text-sm font-medium px-4 py-2 rounded-full bg-gradient-primary text-primary-foreground shadow-soft btn-skeu-press inline-flex items-center gap-2">
-                <Sparkles className="h-4 w-4" /> Try Demo
-              </Link>
-            </>
+            <button onClick={() => setShowAuth(true)} className="text-sm font-medium px-4 py-2 rounded-full bg-gradient-primary text-primary-foreground shadow-soft btn-skeu-press inline-flex items-center gap-2">
+              <Sparkles className="h-4 w-4" /> Sign In
+            </button>
           )}
         </div>
         <button className="lg:hidden p-2 rounded-lg border border-border bg-paper" onClick={() => setOpen(v => !v)}>
@@ -105,15 +102,12 @@ export const Nav = () => {
             ))}
             <div className="h-px bg-border my-2" />
             {user ? (
-              <div className="flex items-center justify-between px-3 py-2">
-                <span className="text-sm font-medium text-ink">{user.name || "Student"}</span>
-                <button onClick={handleSignOut} className="text-xs px-3 py-1.5 rounded-full border border-border bg-paper hover:bg-muted">Sign out</button>
+              <div className="flex items-center justify-between px-3 py-2.5">
+                <span className="text-sm text-ink font-semibold">Hi, {user.full_name}</span>
+                <button onClick={handleLogout} className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-destructive text-destructive-foreground">Sign Out</button>
               </div>
             ) : (
-              <>
-                <Link to="/auth" className="px-3 py-2.5 rounded-lg text-sm hover:bg-muted">Sign in</Link>
-                <Link to="/auth" className="px-3 py-2.5 rounded-lg text-sm bg-gradient-primary text-primary-foreground">Try Demo</Link>
-              </>
+              <button onClick={() => setShowAuth(true)} className="px-3 py-2.5 rounded-lg text-sm bg-gradient-primary text-primary-foreground text-center w-full">Sign In</button>
             )}
           </div>
         </div>
@@ -123,7 +117,7 @@ export const Nav = () => {
 };
 
 export const Footer = () => (
-  <footer className="mt-24 border-t border-border bg-paper/60 backdrop-blur-sm">
+  <div className="border-t border-border bg-paper/30 relative z-10">
     <div className="mx-auto max-w-7xl px-6 py-12 grid md:grid-cols-4 gap-10">
       <div className="md:col-span-2">
         <div className="flex items-center gap-2">
@@ -144,22 +138,18 @@ export const Footer = () => (
           <li><Link to="/telephony" className="hover:text-accent">Telephony Engine</Link></li>
           <li><Link to="/analytics" className="hover:text-accent">Analytics</Link></li>
           <li><Link to="/api" className="hover:text-accent">API & SDK</Link></li>
-          <li><Link to="/integrations" className="hover:text-accent">Integrations</Link></li>
-          <li><Link to="/studio" className="hover:text-accent">Prompt Studio</Link></li>
         </ul>
       </div>
       <div>
-        <div className="overline mb-3">For Campuses</div>
+        <div className="overline mb-3">Resources</div>
         <ul className="space-y-2 text-sm">
-          <li>Admissions</li>
-          <li>Student Helpdesk</li>
-          <li>Financial Aid</li>
-          <li>Alumni Relations</li>
-          <li>Hostel & Transport</li>
+          <li><span className="text-muted-foreground/60">Documentation</span></li>
+          <li><span className="text-muted-foreground/60">System Status</span></li>
+          <li><span className="text-muted-foreground/60">Privacy Policy</span></li>
         </ul>
       </div>
     </div>
-    <div className="border-t border-border">
+    <div className="border-t border-border bg-paper/50">
       <div className="mx-auto max-w-7xl px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="text-xs text-muted-foreground">© 2026 Aether Campus AI — Built with chalk dust and gradient descent.</div>
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
@@ -169,21 +159,148 @@ export const Footer = () => (
         </div>
       </div>
     </div>
-  </footer>
+  </div>
 );
 
 export default function Layout({ children }) {
-  const loc = useLocation();
-  const hideChrome = loc.pathname === "/auth";
+  const [user, setUserState] = useState(getUser());
+  const [showAuth, setShowAuth] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(false);
+  
+  // Auth Form State
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    triggerShowAuthModalGlobal = () => setShowAuth(true);
+    
+    const handleUnauthorized = () => {
+      setUserState(null);
+      setShowAuth(true);
+      toast.error("Please sign in to continue.");
+    };
+
+    window.addEventListener("aether_unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("aether_unauthorized", handleUnauthorized);
+  }, []);
+
+  const handleAuthChange = () => {
+    setUserState(getUser());
+  };
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      if (isSignUp) {
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match");
+        }
+        await apiPost("/api/v1/auth/register", {
+          email,
+          password,
+          confirm_password: confirmPassword,
+          full_name: fullName,
+          role: "student"
+        });
+        toast.success("Registration successful! Please sign in.");
+        setIsSignUp(false);
+      } else {
+        const data = await apiPost("/api/v1/auth/login", { email, password });
+        setToken(data.access_token);
+        setUser(data.user);
+        setUserState(data.user);
+        setShowAuth(false);
+        toast.success("Welcome back!");
+        window.dispatchEvent(new CustomEvent("aether_auth_success"));
+      }
+    } catch (err) {
+      toast.error(err.message || "Authentication failed. Please verify credentials.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="relative min-h-screen overflow-x-hidden">
       <FloatingDecor />
-      {!hideChrome && <Nav />}
+      <Nav user={user} onAuthChange={handleAuthChange} showAuth={showAuth} setShowAuth={setShowAuth} />
       <main className="relative z-10">{children}</main>
-      {!hideChrome && <Footer />}
+      <Footer />
+
+      {/* Auth Modal overlay */}
+      {showAuth && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-md transition-opacity">
+          <div className="relative w-full max-w-md p-6 glass rounded-[1.75rem] border border-border shadow-elegant animate-in fade-in-50 zoom-in-95 duration-200">
+            <button onClick={() => setShowAuth(false)} className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-muted text-muted-foreground transition-all">
+              <X className="h-5 w-5" />
+            </button>
+            <div className="text-center mb-6">
+              <div className="h-10 w-10 mx-auto rounded-xl bg-gradient-primary grid place-items-center mb-3">
+                <KeyRound className="h-5 w-5 text-primary-foreground" />
+              </div>
+              <h2 className="font-display text-2xl text-ink leading-tight">{isSignUp ? "Create Aether Account" : "Welcome to Aether"}</h2>
+              <p className="text-sm text-muted-foreground mt-1">telephony-native conversational AI for campus reception</p>
+            </div>
+
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              {isSignUp && (
+                <div className="space-y-1">
+                  <Label htmlFor="fullname">Full Name</Label>
+                  <div className="relative">
+                    <UserIcon className="absolute left-3 top-2.5 h-4.5 w-4.5 text-muted-foreground" />
+                    <Input id="fullname" value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Alex Mercer" required className="pl-10" />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <Label htmlFor="email">Campus Email</Label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-2.5 h-4.5 w-4.5 text-muted-foreground" />
+                  <Input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="alex@university.edu" required className="pl-10" />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="password">Password</Label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-2.5 h-4.5 w-4.5 text-muted-foreground" />
+                  <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" required className="pl-10" />
+                </div>
+              </div>
+
+              {isSignUp && (
+                <div className="space-y-1">
+                  <Label htmlFor="confirmPassword">Confirm Password</Label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-2.5 h-4.5 w-4.5 text-muted-foreground" />
+                    <Input id="confirmPassword" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="••••••••" required className="pl-10" />
+                  </div>
+                </div>
+              )}
+
+              <Button type="submit" disabled={loading} className="w-full rounded-xl py-2.5 bg-gradient-primary text-primary-foreground font-semibold shadow-soft btn-skeu-press">
+                {loading ? "Please wait..." : isSignUp ? "Create Account" : "Sign In"}
+              </Button>
+            </form>
+
+            <div className="mt-5 text-center text-xs text-muted-foreground">
+              {isSignUp ? (
+                <>Already have an account? <button onClick={() => setIsSignUp(false)} className="text-accent hover:underline font-semibold">Sign In</button></>
+              ) : (
+                <>New to Aether? <button onClick={() => setIsSignUp(true)} className="text-accent hover:underline font-semibold">Create Account</button></>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-// re-export icons used elsewhere
 export { BookOpen, Phone, BarChart3, Code2, Plug };

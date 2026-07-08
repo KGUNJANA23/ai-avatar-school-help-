@@ -99,6 +99,7 @@ class AIEngine:
         user_message: str,
         temperature: float = 0.7,
         max_tokens: Optional[int] = None,
+        avatar: str = "aria",
     ) -> tuple[AIResponse, str]:
         """
         Generate an AI response with retry logic and context building.
@@ -108,6 +109,7 @@ class AIEngine:
             user_message: Current user message
             temperature: Sampling temperature
             max_tokens: Maximum tokens to generate
+            avatar: Selected avatar variant
             
         Returns:
             Tuple of (AIResponse, prompt) with the generated response, metadata, and prompt used
@@ -120,6 +122,7 @@ class AIEngine:
         prompt = await self.prompt_builder.build_prompt(
             user_id=user_id,
             user_message=user_message,
+            avatar=avatar,
         )
         
         # Retry logic with exponential backoff
@@ -156,6 +159,10 @@ class AIEngine:
         user_message: str,
         temperature: float = 0.7,
         max_tokens: Optional[int] = None,
+        avatar: str = "aria",
+        language: Optional[str] = None,
+        tone: Optional[dict] = None,
+        customPrompt: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         """
         Generate a streaming AI response.
@@ -165,6 +172,7 @@ class AIEngine:
             user_message: Current user message
             temperature: Sampling temperature
             max_tokens: Maximum tokens to generate
+            avatar: Selected avatar variant
             
         Yields:
             str: Chunks of the response as they are generated
@@ -177,6 +185,10 @@ class AIEngine:
         prompt = await self.prompt_builder.build_prompt(
             user_id=user_id,
             user_message=user_message,
+            avatar=avatar,
+            language=language,
+            tone=tone,
+            customPrompt=customPrompt,
         )
         
         try:

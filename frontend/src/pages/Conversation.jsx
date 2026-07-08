@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Avatar3D, { AVATAR_VARIANTS } from "@/components/Avatar3D";
 import { Mic, MicOff, Phone, PhoneOff, Languages, Volume2, Activity, ChevronRight, Sparkles, Bot, User, Settings2, Pause, Play, Captions } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { getUser } from "@/lib/api";
 const LANGS = [
   { v: "en-US", n: "English (US)" },
   { v: "hi-IN", n: "हिन्दी" },
+  { v: "te-IN", n: "తెలుగు" },
   { v: "bn-IN", n: "বাংলা" },
   { v: "es-ES", n: "Español" },
   { v: "fr-FR", n: "Français" },
@@ -42,9 +44,17 @@ export default function Conversation() {
   const idxRef = useRef(0);
   const scrollRef = useRef(null);
   const recognitionRef = useRef(null);
+  const audioQueueRef = useRef([]);
+  const isPlayingAudioRef = useRef(false);
+  const activeAudioRef = useRef(null);
+  const lastSpeakingTimeRef = useRef(0);
+  const lastAvatarTextRef = useRef("");
+  const navigatedRef = useRef(false);
+  
+  const navigate = useNavigate();
 
-  const sessionId = "20260000-0000-4000-8000-000000008821";
-  const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+  const [sessionId] = useState(() => window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : `session-${Date.now()}`);
+  const backendUrl = process.env.REACT_APP_BACKEND_URL || "http://localhost:8001";
 
   // Load chat history from backend on mount
   useEffect(() => {
@@ -61,7 +71,8 @@ export default function Conversation() {
                 id: m.id,
                 who: m.sender,
                 text: m.message,
-                t: stamp
+                t: stamp,
+                avatarVariant: m.sender === "avatar" ? "aria" : null
               };
             });
             setTranscript(formatted);
@@ -78,9 +89,11 @@ export default function Conversation() {
   // Synchronize Avatar speaking animation state with native browser SpeechSynthesis
   useEffect(() => {
     const checkSpeaking = setInterval(() => {
-      if (window.speechSynthesis) {
-        setSpeaking(window.speechSynthesis.speaking && !muted);
+      const isCurrentlySpeaking = isPlayingAudioRef.current || (window.speechSynthesis && window.speechSynthesis.speaking && !muted);
+      if (isCurrentlySpeaking) {
+        lastSpeakingTimeRef.current = Date.now();
       }
+      setSpeaking(isCurrentlySpeaking);
     }, 100);
     return () => clearInterval(checkSpeaking);
   }, [muted]);
@@ -114,11 +127,34 @@ export default function Conversation() {
       rec.lang = lang;
 
       rec.onresult = (event) => {
+        const isCurrentlySpeaking = isPlayingAudioRef.current || (window.speechSynthesis && window.speechSynthesis.speaking);
+        const timeSinceSpeaking = Date.now() - lastSpeakingTimeRef.current;
+        if (isCurrentlySpeaking || timeSinceSpeaking < 1500) {
+          console.log("Ignored microphone input to prevent echo (avatar is speaking or just finished).");
+          setListening(false);
+          return;
+        }
         const resultIndex = event.resultIndex;
         const transcriptText = event.results[resultIndex][0].transcript;
-        if (transcriptText.trim()) {
-          handleSendMessageInternal(transcriptText.trim());
+        const cleanText = transcriptText.trim();
+        if (!cleanText) return;
+        
+        // Anti-echo: Software text similarity check
+        const userText = cleanText.toLowerCase();
+        const avatarText = lastAvatarTextRef.current.toLowerCase();
+        if (userText.length > 10 && avatarText) {
+          const userWords = userText.split(/\s+/).filter(w => w.length > 2);
+          if (userWords.length >= 3) {
+            const matches = userWords.filter(w => avatarText.includes(w));
+            if (matches.length / userWords.length >= 0.7) {
+              console.log("Ignored microphone input due to text similarity (software echo cancellation).");
+              setListening(false);
+              return;
+            }
+          }
         }
+        
+        handleSendMessageInternal(cleanText);
       };
 
       rec.onerror = (e) => {
@@ -141,6 +177,12 @@ export default function Conversation() {
     if (listening) {
       try { 
         window.speechSynthesis.cancel(); // Stop active playback on new input
+        if (activeAudioRef.current) {
+          activeAudioRef.current.pause();
+        }
+        audioQueueRef.current = [];
+        isPlayingAudioRef.current = false;
+        setSpeaking(false);
         recognitionRef.current.start(); 
       } catch (_) {}
     } else {
@@ -154,6 +196,12 @@ export default function Conversation() {
     setSpeaking(false);
     setListening(false);
     window.speechSynthesis.cancel();
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+    }
+    audioQueueRef.current = [];
+    isPlayingAudioRef.current = false;
+    navigatedRef.current = false;
 
     // 1. Append the user's message to the transcript
     const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -175,6 +223,22 @@ export default function Conversation() {
       const currentUser = getUser();
       const currentUserId = currentUser ? currentUser.id : "20260000-0000-4000-8000-000000000000";
 
+      // Load persona settings from localStorage if available
+      let customTone = null;
+      let customPrompt = null;
+      try {
+        const stored = localStorage.getItem("aether_personas");
+        if (stored) {
+          const personas = JSON.parse(stored);
+          if (personas[variant]) {
+            customTone = personas[variant].tone;
+            customPrompt = personas[variant].systemPrompt;
+          }
+        }
+      } catch (e) {
+        console.error("Failed to parse local personas", e);
+      }
+
       // 3. Request streaming response from FastAPI POST /api/v1/chat/stream
       const response = await fetch(`${backendUrl}/api/v1/chat/stream`, {
         method: "POST",
@@ -183,7 +247,11 @@ export default function Conversation() {
         },
         body: JSON.stringify({
           user_id: currentUserId,
-          message: text
+          message: text,
+          language: lang,
+          avatar: variant,
+          tone: customTone,
+          customPrompt: customPrompt
         })
       });
 
@@ -204,6 +272,7 @@ export default function Conversation() {
         {
           id: aiMsgId,
           who: "avatar",
+          avatarVariant: variant,
           text: "",
           t: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
         }
@@ -213,25 +282,103 @@ export default function Conversation() {
       const queueSpeechChunk = (fullText, isFinal = false) => {
         if (muted || !window.speechSynthesis) return;
 
-        const textToProcess = fullText.slice(spokenLength);
-        const sentenceEndRegex = /[.?!:\n]+/;
-        const match = textToProcess.match(sentenceEndRegex);
+        let textToProcess = fullText.slice(spokenLength);
+        // Only split on commas for non-English to prevent native TTS stuttering
+        const sentenceEndRegex = lang === "en-US" ? /[.?!:\n]+/ : /[.?!:\n,।]+/;
+        let match = textToProcess.match(sentenceEndRegex);
 
-        if (match) {
+        const playNextAudio = () => {
+          if (audioQueueRef.current.length === 0) {
+            isPlayingAudioRef.current = false;
+            setSpeaking(false);
+            return;
+          }
+          isPlayingAudioRef.current = true;
+          setSpeaking(true);
+          const nextUrl = audioQueueRef.current.shift();
+          const audio = new Audio(nextUrl);
+          audio.playbackRate = 1.15;
+          activeAudioRef.current = audio;
+          audio.onended = () => {
+            playNextAudio();
+          };
+          audio.onerror = () => {
+            playNextAudio();
+          };
+          audio.play().catch((err) => {
+            console.error("Audio playback error:", err);
+            playNextAudio();
+          });
+        };
+
+        const speakText = (text) => {
+          // Strip any markdown or navigation tokens remaining from raw chunks
+          const cleanText = text.replace(/\[NAVIGATE:.+?\]/g, "").replace(/[*#_`~]/g, "");
+          
+          if (lang && lang !== "en-US") {
+            try {
+              const langCode = lang.split("-")[0];
+              const ttsUrl = `${backendUrl}/api/v1/google-tts?text=${encodeURIComponent(cleanText)}&lang=${langCode}`;
+              
+              // Queue the new audio segment and start player if idle
+              audioQueueRef.current.push(ttsUrl);
+              if (!isPlayingAudioRef.current) {
+                playNextAudio();
+              }
+              return;
+            } catch (e) {
+              console.warn("Google Translate TTS proxy failed, using local fallback", e);
+            }
+          }
+          fallbackLocalSpeech(cleanText);
+        };
+
+        const fallbackLocalSpeech = (cleanText) => {
+          const voices = window.speechSynthesis.getVoices();
+          const utterance = new SpeechSynthesisUtterance(cleanText);
+          utterance.lang = lang;
+          utterance.volume = volume[0] / 100;
+          utterance.rate = 1.15;
+          
+          const langNamesMap = {
+            "hi-IN": "hindi",
+            "te-IN": "telugu",
+            "bn-IN": "bengali",
+            "es-ES": "spanish",
+            "fr-FR": "french",
+            "zh-CN": "chinese",
+            "ja-JP": "japanese",
+            "ar-SA": "arabic",
+            "en-US": "english"
+          };
+          const targetName = langNamesMap[lang] || "";
+          
+          const targetVoice = voices.find(v => {
+            const vLang = v.lang.replace('_', '-').toLowerCase();
+            const qLang = lang.toLowerCase();
+            return vLang === qLang || 
+                   vLang.startsWith(qLang.split("-")[0]) ||
+                   (targetName && v.name.toLowerCase().includes(targetName));
+          });
+          if (targetVoice) {
+            utterance.voice = targetVoice;
+          }
+          window.speechSynthesis.speak(utterance);
+        };
+
+        while (match) {
           const cutIndex = match.index + match[0].length;
           const sentence = textToProcess.slice(0, cutIndex).trim();
           if (sentence) {
-            const utterance = new SpeechSynthesisUtterance(sentence);
-            utterance.lang = lang;
-            utterance.volume = volume[0] / 100;
-            window.speechSynthesis.speak(utterance);
-            spokenLength += cutIndex;
+            speakText(sentence);
           }
-        } else if (isFinal && textToProcess.trim()) {
-          const utterance = new SpeechSynthesisUtterance(textToProcess.trim());
-          utterance.lang = lang;
-          utterance.volume = volume[0] / 100;
-          window.speechSynthesis.speak(utterance);
+          spokenLength += cutIndex;
+          textToProcess = fullText.slice(spokenLength);
+          match = textToProcess.match(sentenceEndRegex);
+        }
+        
+        if (isFinal && textToProcess.trim()) {
+          speakText(textToProcess.trim());
           spokenLength = fullText.length;
         }
       };
@@ -253,11 +400,20 @@ export default function Conversation() {
             }
             
             accumulatedResponseText += dataToken;
+            lastAvatarTextRef.current = accumulatedResponseText;
             
-            // Update transcript text dynamically
+            // Check for navigation command
+            const navMatch = accumulatedResponseText.match(/\[NAVIGATE:(.+?)\]/);
+            if (navMatch && !navigatedRef.current) {
+              navigatedRef.current = true;
+              const route = navMatch[1].trim();
+              navigate(route);
+            }
+            
+            // Update transcript text dynamically, hiding the navigation token
             setTranscript((prev) =>
               prev.map((msg) =>
-                msg.id === aiMsgId ? { ...msg, text: accumulatedResponseText } : msg
+                msg.id === aiMsgId ? { ...msg, text: accumulatedResponseText.replace(/\[NAVIGATE:.+?\]/g, "") } : msg
               )
             );
 
@@ -272,9 +428,7 @@ export default function Conversation() {
 
     } catch (err) {
       console.error("Streaming chat connection error:", err);
-      toast.error("Network error. Retrying response...");
-      // Auto-retry once on network error
-      setTimeout(() => handleSendMessageInternal(text), 1500);
+      toast.error("Network error. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -440,17 +594,28 @@ export default function Conversation() {
                 {transcript.length === 0 && (
                   <div className="text-sm text-muted-foreground italic text-center mt-12">Conversation will appear here…</div>
                 )}
-                {transcript.map((m) => (
-                  <div key={m.id} className={"flex gap-3 " + (m.who === "user" ? "flex-row-reverse" : "")}>
-                    <div className={"h-8 w-8 rounded-full grid place-items-center text-xs font-mono shrink-0 " + (m.who === "avatar" ? "bg-gradient-primary text-primary-foreground" : "bg-accent/15 text-accent")}>
-                      {m.who === "avatar" ? <Bot className="h-4 w-4"/> : <User className="h-4 w-4"/>}
+                {transcript.map((m) => {
+                  const isUser = m.who === "user";
+                  const avatarId = m.avatarVariant || variant;
+                  let bubbleClass = "bg-slate-100 text-slate-900 border border-slate-200";
+                  if (isUser) bubbleClass = "bg-blue-600 text-white";
+                  else if (avatarId === "aria") bubbleClass = "bg-rose-50 text-rose-900 border border-rose-200";
+                  else if (avatarId === "kai") bubbleClass = "bg-emerald-50 text-emerald-900 border border-emerald-200";
+                  
+                  return (
+                    <div key={m.id} className={"flex gap-3 " + (isUser ? "flex-row-reverse" : "")}>
+                      <div className={"h-8 w-8 rounded-full grid place-items-center text-xs font-mono shrink-0 " + (isUser ? "bg-blue-600/20 text-blue-600" : "bg-gradient-primary text-primary-foreground")}>
+                        {isUser ? <User className="h-4 w-4"/> : <Bot className="h-4 w-4"/>}
+                      </div>
+                      <div className={"max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm " + bubbleClass}>
+                        <div className="text-[10px] font-mono uppercase tracking-[0.18em] mb-0.5 opacity-70">
+                          {isUser ? "You" : AVATAR_VARIANTS[avatarId]?.name || "Avatar"} • {m.t}
+                        </div>
+                        <div className="whitespace-pre-line">{m.text}</div>
+                      </div>
                     </div>
-                    <div className={"max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm " + (m.who === "avatar" ? "bg-paper border border-border" : "bg-ink text-cream")}>
-                      <div className="text-[10px] font-mono uppercase tracking-[0.18em] mb-0.5 opacity-70">{m.who === "avatar" ? AVATAR_VARIANTS[variant].name : "You"} • {m.t}</div>
-                      <div className="whitespace-pre-line">{m.text}</div>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </ScrollArea>
             

@@ -6,6 +6,8 @@ import time
 from datetime import datetime, timezone
 from typing import AsyncGenerator, Optional
 
+import tiktoken
+
 from app.ai.providers.base_provider import (
     BaseProvider,
     AIResponse,
@@ -251,19 +253,11 @@ class GroqProvider(BaseProvider):
         Returns:
             int: Number of tokens
         """
+        # Get encoding for the model (use cl100k_base for Llama models)
         try:
-            import tiktoken
-            
-            # Get encoding for the model (use cl100k_base for Llama models)
-            try:
-                encoding = tiktoken.encoding_for_model(self.model)
-            except KeyError:
-                # Fallback to cl100k_base for unknown models
-                encoding = tiktoken.get_encoding("cl100k_base")
-            
-            return len(encoding.encode(text))
-            
-        except ImportError:
-            logger.warning("tiktoken not installed, using rough estimate")
-            # Rough estimate: ~4 characters per token
-            return len(text) // 4
+            encoding = tiktoken.encoding_for_model(self.model)
+        except KeyError:
+            # Fallback to cl100k_base for unknown models
+            encoding = tiktoken.get_encoding("cl100k_base")
+        
+        return len(encoding.encode(text))

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Mic, Languages, Phone, Sparkles, Users, GraduationCap, BookOpen, ShieldCheck, Star, ChevronDown, Activity, MessagesSquare, Headphones } from "lucide-react";
 import Avatar3D, { AVATAR_VARIANTS } from "@/components/Avatar3D";
+import { showAuthModal } from "@/components/Layout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -63,30 +64,30 @@ export default function Landing() {
           <div className="lg:col-span-6 relative" data-reveal>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-paper border border-border text-xs font-mono uppercase tracking-[0.18em]">
               <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
-              <span>Live telephony • 95+ languages</span>
+              <span>Live telephony • 9 languages</span>
             </div>
             <h1 className="mt-6 font-display text-5xl sm:text-6xl lg:text-7xl text-ink leading-[0.95]">
               A 3D campus<br />
               receptionist that <span className="pencil-underline text-primary">actually listens.</span>
             </h1>
             <p className="mt-6 text-base sm:text-lg text-muted-foreground max-w-xl">
-              Aether is a telephony-native voice AI with a real-time animated robot avatar. Built for universities to handle admissions, helpdesk and student services in any language — warm, fast, and welcoming robot warmth.
+              Aether is a telephony-native voice AI with a real-time animated robot avatar. Built for universities to handle admissions, helpdesk and student services in multiple languages — warm, fast, and welcoming robot warmth.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link to="/app" className="group inline-flex items-center gap-2 rounded-full bg-gradient-primary text-primary-foreground px-6 py-3.5 text-sm font-medium shadow-elegant btn-skeu-press">
                 <Sparkles className="h-4 w-4" /> Try the live demo
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
-              <Link to="/auth" className="inline-flex items-center gap-2 rounded-full bg-paper text-ink border border-border px-6 py-3.5 text-sm font-medium hover:bg-muted">
+              <button onClick={showAuthModal} className="inline-flex items-center gap-2 rounded-full bg-paper text-ink border border-border px-6 py-3.5 text-sm font-medium hover:bg-muted cursor-pointer">
                 Sign in
-              </Link>
+              </button>
               <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground uppercase tracking-[0.18em] ml-2">
                 <Phone className="h-3.5 w-3.5" /> Avg latency <span className="text-ink">340ms</span>
               </div>
             </div>
             {/* trust strip */}
             <div className="mt-10 grid grid-cols-3 gap-6 max-w-md">
-              {[{ k: "24/7", v: "Available" }, { k: "95+", v: "Languages" }, { k: "88.2%", v: "CSAT positive" }].map((s) => (
+              {[{ k: "24/7", v: "Available" }, { k: "9", v: "Languages" }, { k: "88.2%", v: "CSAT positive" }].map((s) => (
                 <div key={s.k}>
                   <div className="font-display text-3xl text-ink">{s.k}</div>
                   <div className="text-xs text-muted-foreground">{s.v}</div>
@@ -142,7 +143,7 @@ export default function Landing() {
           <div className="mt-12 grid md:grid-cols-3 gap-5">
             {[
               { t: "Cold text chatbots", d: "Stilted answers, no empathy, static interface. Students churn.", v: "—78%", l: "engagement" },
-              { t: "Human-only desks", d: "Closed evenings, weekends and holidays — when students need answers most.", v: "$214", l: "per-call cost" },
+              { t: "Human-only desks", d: "Closed evenings, weekends and holidays — when students need answers most.", v: "₹150", l: "per-call cost" },
               { t: "Text-only support", d: "No trust, no tone, no triage. Visual + voice is how humans actually decide.", v: "3.8x", l: "trust uplift" }
             ].map((c) => (
               <Card key={c.t} className="paper-card relative overflow-hidden flex flex-col">
@@ -205,9 +206,9 @@ export default function Landing() {
             <div className="col-span-12 lg:col-span-5 paper-card p-6 relative" data-reveal>
               <Languages className="h-7 w-7 text-primary" />
               <div className="mt-3 font-display text-2xl text-ink">Polyglot core</div>
-              <p className="mt-2 text-sm text-muted-foreground">Accent-adaptive voice across 95+ languages. The avatar maintains intent across code-switching mid-sentence.</p>
+              <p className="mt-2 text-sm text-muted-foreground">Accent-adaptive voice across 9 Indian and global languages. The avatar maintains intent across code-switching mid-sentence.</p>
               <div className="mt-5 flex flex-wrap gap-1.5">
-                {["हिन्दी", "English", "ไทย", "中文", "Español", "عربي", "বাংলা", "Français", "日本語", "ನನ್ನನ", "Português", "한국어", "Deutsch", "તમિળ"].map(t => (
+                {["हिन्दी", "English", "తెలుగు", "বাংলা", "Español", "Français", "中文", "日本語", "عربي"].map(t => (
                   <span key={t} className="text-xs px-2.5 py-1 rounded-full bg-muted text-ink border border-border">{t}</span>
                 ))}
               </div>
@@ -334,7 +335,7 @@ export default function Landing() {
       <section className="relative py-20">
         <div className="mx-auto max-w-7xl px-5 sm:px-8 grid lg:grid-cols-3 gap-5">
           {[
-            { n: "Dr. Anika Rao", r: "Dean of Admissions, Bay State University", q: "Aether handled 12,400 inquiries during application week. Our human team finally focused on the conversations that mattered." },
+            { n: "Dr. Anika Rao", r: "Dean of Admissions, Geethanjali College of Engg & Tech", q: "Aether handled 12,400 inquiries during application week. Our human team finally focused on the conversations that mattered." },
             { n: "Marcus Reyes", r: "Director of Student Services", q: "The avatar isn't a gimmick. It rebuilt trust with families who had been ghosted by our old IVR for years." },
             { n: "Prof. Lim Wei", r: "Registrar, Riverside College", q: "It speaks Mandarin to my mother better than I do. Quietly transformative." }
           ].map((t, i) => (
@@ -387,9 +388,9 @@ export default function Landing() {
               <h3 className="mt-3 font-display text-4xl sm:text-5xl text-cream leading-tight">Replace your hold music with a <em className="text-accent">conversation</em>.</h3>
               <p className="mt-3 text-cream/80 max-w-xl">A 20-minute walkthrough with your own pilot DID number, voice samples, and analytics dashboard. No commitment.</p>
               <div className="mt-6 flex flex-wrap gap-3">
-                <Link to="/auth" className="inline-flex items-center gap-2 rounded-full bg-accent text-accent-foreground px-6 py-3.5 text-sm font-medium btn-skeu-press">
+                <button onClick={showAuthModal} className="inline-flex items-center gap-2 rounded-full bg-accent text-accent-foreground px-6 py-3.5 text-sm font-medium btn-skeu-press cursor-pointer">
                   <MessagesSquare className="h-4 w-4" /> Book your pilot
-                </Link>
+                </button>
                 <Link to="/app" className="inline-flex items-center gap-2 rounded-full border border-cream/30 text-cream px-6 py-3.5 text-sm font-medium hover:bg-cream/10">
                   Try in-browser <ArrowRight className="h-4 w-4" />
                 </Link>

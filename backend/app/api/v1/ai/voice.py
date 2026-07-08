@@ -75,7 +75,7 @@ async def text_to_speech(text: str = Query(...), voice_id: str = "21m00Tcm4TlvDq
             }
             data = {
                 "text": text,
-                "model_id": "eleven_monolingual_v1",
+                "model_id": "eleven_multilingual_v2",
                 "voice_settings": {
                     "stability": 0.5,
                     "similarity_boost": 0.75
@@ -92,3 +92,30 @@ async def text_to_speech(text: str = Query(...), voice_id: str = "21m00Tcm4TlvDq
     except Exception as e:
         logger.error(f"Error during TTS audio synthesis: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"TTS synthesis error: {str(e)}")
+
+
+@router.get("/google-tts")
+async def google_tts(text: str = Query(...), lang: str = Query("en")):
+    """
+    GET /google-tts
+    Proxies Google Translate TTS to bypass browser CORS or agent restrictions.
+    """
+    try:
+        async with httpx.AsyncClient() as client:
+            url = "https://translate.google.com/translate_tts"
+            params = {
+                "ie": "UTF-8",
+                "q": text,
+                "tl": lang,
+                "client": "tw-ob"
+            }
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
+            response = await client.get(url, params=params, headers=headers, timeout=10.0)
+            if response.status_code != 200:
+                raise HTTPException(status_code=response.status_code, detail="Google TTS failed")
+            return StreamingResponse(io.BytesIO(response.content), media_type="audio/mpeg")
+    except Exception as e:
+        logger.error(f"Google TTS proxy error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))

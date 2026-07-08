@@ -380,7 +380,7 @@ async def chat(
             user_check = User(
                 id=request.user_id,
                 full_name="Demo User",
-                email="demo@example.com",
+                email=f"demo_{request.user_id}@example.com",
                 password_hash=hash_password("DemoPassword123!"),
                 role=UserRole.STUDENT,
             )
@@ -445,7 +445,7 @@ async def chat_stream(
         user_check = User(
             id=request.user_id,
             full_name="Demo User",
-            email="demo@example.com",
+            email=f"demo_{request.user_id}@example.com",
             password_hash=hash_password("DemoPassword123!"),
             role=UserRole.STUDENT,
         )
@@ -456,12 +456,30 @@ async def chat_stream(
     from app.ai.provider import get_ai_engine
     ai_engine = get_ai_engine(session)
     
+    # Resolve the active language to direct LLM response format
+    lang_header = request.language or "en-US"
+    avatar_param = request.avatar or "aria"
+    lang_names = {
+        "en-US": "English",
+        "hi-IN": "Hindi",
+        "te-IN": "Telugu",
+        "bn-IN": "Bengali",
+        "es-ES": "Spanish",
+        "fr-FR": "Français",
+        "zh-CN": "Chinese (Mandarin)",
+        "ja-JP": "Japanese",
+        "ar-SA": "Arabic",
+    }
+    lang_name = lang_names.get(lang_header, "English")
+    instruction_message = f"[System directive: You must respond in {lang_name} language] {request.message}"
+    
     async def event_generator():
         full_response = []
         try:
             async for chunk in ai_engine.stream_response(
                 user_id=str(request.user_id),
-                user_message=request.message,
+                user_message=instruction_message,
+                avatar=avatar_param,
             ):
                 full_response.append(chunk)
                 yield f"data: {chunk}\n\n"
@@ -477,7 +495,8 @@ async def chat_stream(
                 from app.services.chat_service import save_conversation_bg
                 prompt = await ai_engine.prompt_builder.build_prompt(
                     user_id=str(request.user_id),
-                    user_message=request.message,
+                    user_message=instruction_message,
+                    avatar=avatar_param,
                 )
                 asyncio.create_task(
                     save_conversation_bg(
@@ -866,6 +885,11 @@ async def chat_stream(
                     user_id=str(request.user_id),
                     user_message=request.message,
                     temperature=0.7,
+                    max_tokens=1024,
+                    avatar=request.avatar or "aria",
+                    language=request.language,
+                    tone=request.tone,
+                    customPrompt=request.customPrompt,
                 ):
                     yield chunk
                     

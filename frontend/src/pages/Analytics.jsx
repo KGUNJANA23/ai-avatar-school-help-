@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LineChart, Line, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from "recharts";
 import { apiGet } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 const SERIES = Array.from({ length: 14 }).map((_, i) => ({
   day: `D${i+1}`,

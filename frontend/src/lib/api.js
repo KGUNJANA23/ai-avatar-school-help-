@@ -1,21 +1,21 @@
 import { toast } from "sonner";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "http://localhost:8001";
 
 export function getToken() {
-  return localStorage.getItem("aether_token");
+  return sessionStorage.getItem("aether_token");
 }
 
 export function setToken(token) {
   if (token) {
-    localStorage.setItem("aether_token", token);
+    sessionStorage.setItem("aether_token", token);
   } else {
-    localStorage.removeItem("aether_token");
+    sessionStorage.removeItem("aether_token");
   }
 }
 
 export function getUser() {
-  const user = localStorage.getItem("aether_user");
+  const user = sessionStorage.getItem("aether_user");
   try {
     return user ? JSON.parse(user) : null;
   } catch (_) {
@@ -25,9 +25,9 @@ export function getUser() {
 
 export function setUser(user) {
   if (user) {
-    localStorage.setItem("aether_user", JSON.stringify(user));
+    sessionStorage.setItem("aether_user", JSON.stringify(user));
   } else {
-    localStorage.removeItem("aether_user");
+    sessionStorage.removeItem("aether_user");
   }
 }
 
@@ -74,7 +74,17 @@ export async function apiPost(path, body) {
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || `HTTP error! status: ${res.status}`);
+      let msg = `HTTP error! status: ${res.status}`;
+      if (errData && errData.detail) {
+        if (typeof errData.detail === "string") {
+          msg = errData.detail;
+        } else if (Array.isArray(errData.detail)) {
+          msg = errData.detail.map(d => d.msg).join(", ");
+        } else if (typeof errData.detail === "object") {
+          msg = errData.detail.message || JSON.stringify(errData.detail);
+        }
+      }
+      throw new Error(msg);
     }
     return await res.json();
   } catch (err) {
@@ -91,7 +101,17 @@ export async function apiPut(path, body) {
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || `HTTP error! status: ${res.status}`);
+      let msg = `HTTP error! status: ${res.status}`;
+      if (errData && errData.detail) {
+        if (typeof errData.detail === "string") {
+          msg = errData.detail;
+        } else if (Array.isArray(errData.detail)) {
+          msg = errData.detail.map(d => d.msg).join(", ");
+        } else if (typeof errData.detail === "object") {
+          msg = errData.detail.message || JSON.stringify(errData.detail);
+        }
+      }
+      throw new Error(msg);
     }
     return await res.json();
   } catch (err) {
