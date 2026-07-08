@@ -474,15 +474,18 @@ async def chat_stream(
     instruction_message = f"[System directive: You must respond in {lang_name} language] {request.message}"
     
     async def event_generator():
+        import json
         full_response = []
         try:
             async for chunk in ai_engine.stream_response(
                 user_id=str(request.user_id),
                 user_message=instruction_message,
                 avatar=avatar_param,
+                session_id=request.session_id,
+                language=request.language,
             ):
                 full_response.append(chunk)
-                yield f"data: {chunk}\n\n"
+                yield f"data: {json.dumps(chunk)}\n\n"
         except Exception as e:
             logger.error(f"Stream generation error: {str(e)}")
             yield "data: [ERROR]\n\n"
@@ -497,6 +500,8 @@ async def chat_stream(
                     user_id=str(request.user_id),
                     user_message=instruction_message,
                     avatar=avatar_param,
+                    conversation_history=None, # System context doesn't need historical formatting
+                    language=request.language,
                 )
                 asyncio.create_task(
                     save_conversation_bg(
@@ -508,7 +513,8 @@ async def chat_stream(
                         provider="groq",
                         model="llama-3.1-8b-instant",
                         latency=0.5,
-                        tokens_used=0
+                        tokens_used=0,
+                        session_id=request.session_id,
                     )
                 )
 

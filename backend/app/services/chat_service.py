@@ -253,6 +253,7 @@ async def save_conversation_bg(
     model: str,
     latency: float,
     tokens_used: int,
+    session_id: Optional[UUID] = None,
 ):
     from app.database.session import get_sessionmaker
     sessionmaker = get_sessionmaker()
@@ -278,6 +279,21 @@ async def save_conversation_bg(
                 )
                 session.add(user_check)
                 await session.flush()
+
+            # Save AI message to the chat session messages table if session_id is provided
+            if session_id:
+                try:
+                    from app.repositories.chat_message import ChatMessageRepository
+                    from app.models.enums import ChatMessageSender
+                    await ChatMessageRepository.save(
+                        session,
+                        session_id=session_id,
+                        sender=ChatMessageSender.AI,
+                        message=ai_response_text,
+                    )
+                    await session.flush()
+                except Exception as ex:
+                    logger.error(f"Failed to save assistant response to chat session: {str(ex)}")
 
             await store_conversation(
                 session=session,

@@ -56,6 +56,22 @@ class PromptBuilder:
             # Get system prompt (override if customPrompt from studio is provided)
             system_prompt = customPrompt or custom_system_prompt or get_system_prompt(avatar)
             
+            # If language is explicitly set, inject a critical directive to enforce it
+            if language:
+                locale_map = {
+                    "en-us": "English",
+                    "hi-in": "Hindi",
+                    "bn-in": "Bengali",
+                    "es-es": "Spanish",
+                    "fr-fr": "French",
+                    "zh-cn": "Chinese",
+                    "ja-jp": "Japanese",
+                    "ar-sa": "Arabic"
+                }
+                lang_name = locale_map.get(str(language).lower())
+                if lang_name:
+                    system_prompt = system_prompt + f"\n\nCRITICAL DIRECTIVE: You MUST respond strictly in the following language: {lang_name}. Do not use any other language or mixed languages like Hinglish."
+
             # Get user context (memories + recent conversations)
             user_context = await build_user_context(self.session, UUID(user_id))
             

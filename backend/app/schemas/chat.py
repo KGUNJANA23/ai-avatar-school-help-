@@ -17,6 +17,8 @@ class ChatRequest(SchemaBase):
     avatar: Optional[str] = Field("aria", description="Active selected avatar variant")
     tone: Optional[dict] = Field(None, description="Tone settings from Prompt Studio")
     customPrompt: Optional[str] = Field(None, description="Custom system prompt from Prompt Studio")
+    session_id: UUID | None = Field(None, description="Optional session ID")
+    language: str | None = Field(None, description="Optional language locale preference (e.g. en-US)")
     
     @field_validator("message")
     @classmethod

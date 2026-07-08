@@ -1,5 +1,3 @@
-from functools import lru_cache
-
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import Settings, get_settings
@@ -36,12 +34,16 @@ def create_sessionmaker(engine: AsyncEngine | None) -> async_sessionmaker[AsyncS
     return async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
 
 
-@lru_cache(maxsize=1)
+# Module-level singletons — created fresh when this module is imported in each
+# new process, so changing .env and restarting uvicorn always picks up the
+# latest DATABASE_URL without stale lru_cache from a prior empty-URL run.
+_settings = get_settings()
+_engine: AsyncEngine | None = create_async_engine_from_settings(_settings)
+_sessionmaker: async_sessionmaker[AsyncSession] | None = create_sessionmaker(_engine)
+
+
 def get_database_resources() -> tuple[AsyncEngine | None, async_sessionmaker[AsyncSession] | None]:
-    settings = get_settings()
-    engine = create_async_engine_from_settings(settings)
-    sessionmaker = create_sessionmaker(engine)
-    return engine, sessionmaker
+    return _engine, _sessionmaker
 
 
 async def init_database(engine: AsyncEngine | None) -> None:

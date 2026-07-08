@@ -18,7 +18,7 @@ const NAV = [
 ];
 
 // Global states for Auth Modal triggers
-let triggerShowAuthModalGlobal = () => {};
+let triggerShowAuthModalGlobal = () => { };
 
 export function showAuthModal() {
   triggerShowAuthModalGlobal();
@@ -40,11 +40,12 @@ export const Nav = ({ user, onAuthChange, showAuth, setShowAuth }) => {
   const handleLogout = async () => {
     try {
       await apiPost("/api/v1/auth/logout");
-    } catch (_) {}
+    } catch (_) { }
     setToken(null);
     setUser(null);
     onAuthChange();
     toast.success("Signed out successfully.");
+    window.dispatchEvent(new CustomEvent("aether_auth_logout"));
   };
 
   const visibleNav = NAV;
@@ -166,7 +167,7 @@ export default function Layout({ children }) {
   const [user, setUserState] = useState(getUser());
   const [showAuth, setShowAuth] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
-  
+
   // Auth Form State
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -176,7 +177,7 @@ export default function Layout({ children }) {
 
   useEffect(() => {
     triggerShowAuthModalGlobal = () => setShowAuth(true);
-    
+
     const handleUnauthorized = () => {
       setUserState(null);
       setShowAuth(true);
@@ -272,6 +273,9 @@ export default function Layout({ children }) {
                   <Lock className="absolute left-3 top-2.5 h-4.5 w-4.5 text-muted-foreground" />
                   <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" required className="pl-10" />
                 </div>
+                {isSignUp && (
+                  <p className="text-xs text-muted-foreground mt-1">Min 8 chars with uppercase, lowercase &amp; number</p>
+                )}
               </div>
 
               {isSignUp && (
